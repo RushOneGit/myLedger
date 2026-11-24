@@ -56,7 +56,7 @@ ADR: module structure and configuration → [ ] written
 - [x] CRUD accounts and manual cash transactions: DTOs, pagination, filters
 - [x] Repository pattern: domain services don't use TypeORM directly
 - [x] Balance = sum of transactions; save + balance update in one DB transaction
-- [ ] Transfer between own cash accounts: two records, one DB transaction, rollback on error
+- [x] Transfer between own cash accounts: two records, one DB transaction, rollback on error
 - [ ] Optimistic locking (`@VersionColumn`) on `Account`
 - [ ] Integration tests with Testcontainers: rollback, version conflict, 20 parallel requests
 - [ ] Seed script with fake demo data
@@ -72,30 +72,132 @@ ADR: money storage; optimistic vs pessimistic locking; authentication approach �
 
 ## Block 2 — Monobank sync, synchronous ⬜
 
-Goal: transactions from my Mono cards for the last month arrive with one command, without duplicates.
+Goal: transactions from my Mono cards for the last month arrive with one command, without duplicates. Synchronous first, to understand the API; queues come in block 3.
+
+- [ ] Get a personal token at api.monobank.ua; read the official docs (amount format, statement fields, limits)
+- [ ] Token storage: AES-256-GCM encryption, key from env; token never in logs (masking in the logger)
+- [ ] `MonobankClient` HTTP client (separate module) + handling of `429` and timeouts
+- [ ] `client-info` → create / update MONO accounts
+- [ ] `statement` for the last 31 days → mapping to the domain `Transaction` (anti-corruption layer: Mono types never leave the module)
+- [ ] `UNIQUE(source, external_id)` + `INSERT … ON CONFLICT DO NOTHING`: a repeated sync creates no duplicates; balance updated **only** for rows actually inserted
+- [ ] Rate limit 1 request / 60 s: simple in-memory guard for now (Redis in block 6)
+- [ ] Unit tests for the mapping on recorded fixture responses; the HTTP client is mocked, the real API is never called in tests
+- [ ] Endpoint `POST /sync/monobank` (temporary, manual trigger)
+- [ ] Compare my calculated balance with the balance Mono reports
+
+Done when: two syncs in a row give the same number of transactions; the token can't be found with grep in logs or the DB.
+
+ADR: anti-corruption layer for external APIs; how secrets are stored → [ ] written
 
 ## Block 3 — RabbitMQ: backfill, webhook, outbox ⬜
 
 Goal: a year of Mono history loads in the background; new transactions arrive by webhook; no event is lost even when the broker is down.
 
+- [ ] Theory before code: exchange / queue / routing key / binding, ack / nack, prefetch — a note in my own words in the ADR
+- [ ] Separate `worker` process from the same codebase (second entrypoint, `@nestjs/microservices` or amqplib)
+- [ ] Backfill: `POST /sync/monobank/backfill` splits a year into 31-day chunks → one message per chunk
+- [ ] Consumer: `prefetch = 1`, ack only after the DB transaction commits
+- [ ] `429` → delayed retry (TTL queue or dead-letter exchange), after N attempts → DLQ
+- [ ] Webhook `POST /webhooks/monobank`: respond 200 fast, process asynchronously; inbox table against duplicates
+- [ ] Webhook verification: check Mono docs for a signature; otherwise a secret in the URL, and treat the payload as a hint to sync
+- [ ] Local webhook testing through a tunnel (public HTTPS URL to my machine)
+- [ ] Transactional outbox: `TransactionCreated` written to `outbox_event` in the same DB transaction; a relay publishes to RabbitMQ and sets `published_at`
+- [ ] Integration tests with Testcontainers: RabbitMQ + Postgres, consumer killed mid-processing, message ends up in DLQ
+
+Done when: `docker compose kill worker` during backfill → after restart everything is loaded without duplicates; `docker compose stop rabbitmq` → the API keeps working, events are published once the broker is back.
+
+ADR: why outbox instead of "save to DB, then publish"; retry and DLQ strategy → [ ] written
+
 ## Block 4 — Binance Excel/CSV import ⬜
 
 Goal: an uploaded Binance file is processed in the background; re-importing the same or overlapping file creates no duplicates; errors are visible per row.
+
+- [ ] Export my real Binance files (only the types I use), study the columns; **anonymized** copies → `test/fixtures/`
+- [ ] `POST /imports` (multipart) → store the file, `ImportJob(PENDING)`, respond `202 + jobId`; message to the `imports` queue
+- [ ] Streaming read: `exceljs` WorkbookReader for .xlsx, a stream parser for .csv, unpacking .zip
+- [ ] One parser per file type (Strategy): detect the type by column headers
+- [ ] Row validation → `ImportError(row, message)`; invalid rows don't stop the import
+- [ ] Write in chunks of 500 rows, each chunk = one DB transaction
+- [ ] Deduplication: hash of the row's key fields as `external_id` → the same `UNIQUE` as block 2
+- [ ] Crypto amounts stored in the original asset; reports show a separate block in USDT
+- [ ] `GET /imports/:id` (status for polling), `GET /imports/:id/errors.xlsx` (error file via `exceljs`)
+- [ ] Tests: every fixture file; a broken file → `FAILED` + DLQ; re-import → 0 new rows
+
+Done when: importing two files with overlapping periods gives the correct number of operations; the error file opens in Excel and shows the row number and reason.
+
+ADR: streaming vs loading the whole file; deduplication strategy → [ ] written
 
 ## Block 5 — Categorization and transfers ⬜
 
 Goal: every transaction gets a category automatically; a Mono → Binance transfer is not counted as spending.
 
+- [ ] Category list + mapping of merchant category codes (MCC, check Mono docs) to my categories
+- [ ] User rules: "description contains Silpo → Groceries", rule priority
+- [ ] Rule engine (Strategy / Chain of Responsibility): user rule → MCC → uncategorized
+- [ ] Categorization as a consumer of `TransactionCreated` from block 3 (not inside the import code)
+- [ ] Rule change → background re-categorization in batches, each batch one DB transaction
+- [ ] Manual category choice has priority and is never overwritten by rules
+- [ ] Decide: transfer pair as pointers on both rows vs a separate `transfers` table → ADR
+- [ ] Transfer matching: outgoing on one account + incoming on another, amount within tolerance, time difference ≤ N hours
+- [ ] Mark the pair as `TRANSFER` atomically for both records; manual unlinking
+- [ ] Unit tests for the rule engine and matching on edge cases (two similar amounts on one day, fees)
+
+Done when: after import ≥ 90% of my transactions have a category without manual work; a transfer to Binance doesn't appear in spending.
+
+ADR: transfer matching algorithm and its limits; transfer pair model → [ ] written
+
 ## Block 6 — Reports and Redis ⬜
 
 Goal: monthly reports come from cache, are fresh after every new transaction, and export to Excel.
+
+- [ ] Reports "spending per category per month" and "income / expenses per month": SQL aggregations, `EXPLAIN ANALYZE`, needed indexes
+- [ ] Crypto as a separate block: balances per asset in USDT, no conversion to UAH
+- [ ] Async Excel export: job to the queue → file → `GET /reports/:id/file`
+- [ ] Redis cache-aside for reports, key = user + period
+- [ ] Invalidation: a `TransactionCreated` consumer deletes the cache of the affected month (a date change affects **two** months)
+- [ ] Cache stampede protection (lock on recompute, or short TTL + jitter)
+- [ ] Monobank rate limiter moves from memory to Redis (correct with two workers)
+- [ ] Redis down → API answers from the DB (graceful degradation), with a test
+
+Done when: the second report request doesn't hit Postgres (visible in `redis-cli MONITOR`); a new transaction changes the report immediately; `docker compose stop redis` doesn't break the API.
+
+ADR: what to cache and how to invalidate; why the rate limiter is in Redis → [ ] written
 
 ## Block 7 — Docker, Kubernetes, deploy ⬜
 
 Goal: MyLedger runs on a public HTTPS URL; every merge to `main` deploys automatically.
 
+- [ ] Multi-stage Dockerfile for api and worker, non-root user, build for amd64 + arm64 (`docker buildx`), push to GHCR
+- [ ] Disable Husky in the production build (devDependencies aren't installed there)
+- [ ] k3d locally: Deployments for api and worker, Services, ConfigMap, Secrets; Redis and RabbitMQ in the cluster
+- [ ] Liveness (`/health/live`) and readiness (`/health/ready`) probes; resource requests / limits
+- [ ] Kustomize: `base` + overlays `local` and `prod`
+- [ ] Migrations in prod: run as a step before deploy (e.g. a Kubernetes Job), compiled `.js` paths
+- [ ] Auth in production: refresh token store in the DB (check "The store contract" / "Production checklist" in the NestJS auth docs)
+- [ ] Oracle Cloud Always Free: ARM VM, k3s, firewall; prod Postgres on Neon free (`DATABASE_URL` in a Secret)
+- [ ] Terraform for the Oracle resources (VM, network), state not in git
+- [ ] Ingress (Traefik in k3s) + TLS certificate; Mono webhook pointed at the prod URL
+- [ ] GitHub Actions CD: tests → build → push → `kubectl apply` / rollout; secrets only in GitHub Secrets
+- [ ] Checks: `kubectl delete pod` → recovers; rolling update without failed requests; rollback via `git revert`
+
+Done when: a broken test in a PR → nothing deployed; a green merge → new version in prod without manual steps.
+
+ADR: why k3s on Oracle + Neon; how secrets work in CI and the cluster → [ ] written
+
 ## Block 8 — E2E, Vue, polish ⬜
 
 Goal: minimal UI, e2e tests for key flows, a README that lets a stranger run the project in under 15 minutes.
 
-The full task list per block lives in the plan document; copy a block's tasks here when you start it.
+- [ ] E2E (supertest) on the golden path: account → Mono sync (mocked) → Binance import → categories → report → Excel
+- [ ] Decide where the Vue client stores tokens (access token in memory; refresh token location is the trade-off) → ADR
+- [ ] Vue 3 pages: "Accounts", "Transactions" (filters, category change), "Import" (upload + status polling), "Monthly report"
+- [ ] `docs/ui-guidelines.md` + design tokens (expense / income / transfer colours)
+- [ ] Swagger: descriptions and examples for every endpoint, shared error schema
+- [ ] README: what it is, architecture diagram, how to run locally, how to check each technology
+- [ ] Run the whole verification checklist from scratch on a clean machine
+- [ ] Demo on fake data: a 30–60 s video (parallel requests, killed worker, Redis hit)
+- [ ] Re-read all ADRs, add "what I'd do differently"
+
+Done when: someone without context runs the project from the README in under 15 minutes.
+
+ADR: MVP retrospective — what I learned, where I was wrong → [ ] written

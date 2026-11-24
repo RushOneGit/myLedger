@@ -22,6 +22,7 @@ import { UpdateManualTransactionDto } from './dtos/update-manual-transaction.dto
 import { UpdateCategoryTransactionDto } from './dtos/update-category-transaction.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ApiTags } from '@nestjs/swagger';
+import { CreateManualTransferTransactionDto } from './dtos/create-manual-transfer-transaction.dto';
 
 @ApiTags('Transactions')
 @UseGuards(JwtAuthGuard)
@@ -60,6 +61,14 @@ export class TransactionController {
     @Body() dto: UpdateManualTransactionDto,
   ): Promise<TransactionEntity> {
     return this.transactionService.updateManual(userId, id, dto);
+  }
+
+  @Post('/transfers')
+  createTransfer(
+    @CurrentUser() userId: string,
+    @Body() body: CreateManualTransferTransactionDto,
+  ): Promise<void> {
+    return this.transactionService.createManualTransfer(userId, body);
   }
 
   @Put('/category/:id')
