@@ -14,6 +14,7 @@ import {
   TransactionKindEnum,
 } from '../src/modules/transaction/transaction.entity';
 import { randomUUID } from 'crypto';
+import { TypeOrmAccountRepository } from '../src/modules/account/typeorm-account.repository';
 
 describe('Transactions e2e', () => {
   let app: INestApplication<App>;
@@ -440,6 +441,102 @@ describe('Transactions e2e', () => {
         amount: '1',
       }).expect(404);
       await del(owner, id).expect(404);
+    });
+  });
+
+  // Lives here rather than in account.e2e.spec.ts because it needs transactions on the account,
+  // and this spec's afterAll removes transactions before accounts (FK RESTRICT).
+  describe('account version (optimistic locking)', () => {
+    const versionOf = async (accountId: string): Promise<number> =>
+      (await app.get(DataSource).getRepository(AccountEntity).findOneByOrFail({ id: accountId }))
+        .version;
+
+    // The repository on its own connection, to hold a "stale" copy between two requests
+    // the way a slow request would.
+    const accountRepo = () =>
+      new TypeOrmAccountRepository(app.get(DataSource).getRepository(AccountEntity));
+
+    const rename = (accountId: string) =>
+      request(app.getHttpServer())
+        .patch(`/api/accounts/${accountId}`)
+        .set('Authorization', `Bearer ${owner.accessToken}`)
+        .send({ name: `account-${randomUUID()}` });
+
+    it('balance changes leave the version alone; a rename bumps it', async () => {
+      const accountId = await createAccount(owner);
+      const otherId = await createAccount(owner);
+      expect(await versionOf(accountId)).toBe(1);
+
+      const txId = await createTransaction(owner, buildCreateTransaction(accountId));
+      await request(app.getHttpServer())
+        .put(`/api/transactions/manual/${txId}`)
+        .set('Authorization', `Bearer ${owner.accessToken}`)
+        .send({
+          operationDate: '2026-11-01T11:00:00Z',
+          kind: TransactionKindEnum.Income,
+          amount: '7',
+        })
+        .expect(200);
+      await request(app.getHttpServer())
+        .post('/api/transactions/transfers')
+        .set('Authorization', `Bearer ${owner.accessToken}`)
+        .send({
+          fromAccountId: accountId,
+          toAccountId: otherId,
+          amount: '3',
+          operationDate: '2026-11-01T12:00:00Z',
+        })
+        .expect(201);
+      await request(app.getHttpServer())
+        .delete(`/api/transactions/${txId}`)
+        .set('Authorization', `Bearer ${owner.accessToken}`)
+        .expect(204);
+
+      expect(await versionOf(accountId)).toBe(1);
+      expect(await getBalance(owner, accountId)).toBe('-3.00'); // scale comes from the fixture's '50.00'
+
+      await rename(accountId).expect(200);
+      expect(await versionOf(accountId)).toBe(2);
+    });
+
+    it('a stale copy loses to a rename that committed first (no write, update returns false)', async () => {
+      const accountId = await createAccount(owner);
+      const stale = await app
+        .get(DataSource)
+        .getRepository(AccountEntity)
+        .findOneByOrFail({ id: accountId });
+
+      await rename(accountId).expect(200); // version 1 → 2
+
+      expect(await accountRepo().update(stale, { name: `account-${randomUUID()}` })).toBe(false);
+      const current = await app
+        .get(DataSource)
+        .getRepository(AccountEntity)
+        .findOneByOrFail({ id: accountId });
+      expect(current.version).toBe(2);
+      expect(current.name).not.toBe(stale.name);
+    });
+
+    it('a stale copy still wins over a balance change (not a conflict)', async () => {
+      const accountId = await createAccount(owner);
+      const stale = await app
+        .get(DataSource)
+        .getRepository(AccountEntity)
+        .findOneByOrFail({ id: accountId });
+
+      // Commits between our read and our write, like the worker syncing while the user renames.
+      await createTransaction(owner, buildCreateTransaction(accountId, { amount: '40' }));
+
+      const newName = `account-${randomUUID()}`;
+      expect(await accountRepo().update(stale, { name: newName })).toBe(true);
+
+      const current = await app
+        .get(DataSource)
+        .getRepository(AccountEntity)
+        .findOneByOrFail({ id: accountId });
+      expect(current.name).toBe(newName);
+      expect(current.balance).toBe('-40'); // the balance written in between is kept
+      await expectBalanceInvariant(app.get(DataSource), accountId);
     });
   });
 });

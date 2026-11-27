@@ -52,14 +52,16 @@ export class AccountService {
     const find = await this.findOne(userId, id);
     if (dto.name !== find.name) await this.assertNameIsFree(userId, dto.name);
     const rs = await this.accountRepository.update(find, dto);
-    if (!rs) throw new ConflictException('Conflict in request');
+    if (!rs)
+      throw new ConflictException('Account was modified by another request; reload it and retry');
     return rs;
   }
 
   async delete(userId: string, id: string): Promise<boolean> {
     const find = await this.findOne(userId, id);
     const rs = await this.accountRepository.update(find, { archivedFlag: true });
-    if (!rs) throw new ConflictException('Conflict in request');
+    if (!rs)
+      throw new ConflictException('Account was modified by another request; reload it and retry');
     return rs;
   }
 

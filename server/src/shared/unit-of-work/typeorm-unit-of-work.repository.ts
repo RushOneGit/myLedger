@@ -6,13 +6,14 @@ import {
   TransactionEntity,
   TransactionKindEnum,
 } from '../../modules/transaction/transaction.entity';
-import { DataSource, IsNull } from 'typeorm';
+import { DataSource, type EntityManager, IsNull } from 'typeorm';
 import { Money } from '../../common/money';
 import { CreateTransactionDto } from '../../modules/transaction/dtos/create-transaction.dto';
 import { UpdateManualTransactionDto } from '../../modules/transaction/dtos/update-manual-transaction.dto';
 import { CreateManualTransferTransactionDto } from '../../modules/transaction/dtos/create-manual-transfer-transaction.dto';
 import { TypeOrmTransactionAbstractRepository } from '../../modules/transaction/typeorm-transaction.repository';
 import { TypeOrmAccountRepository } from '../../modules/account/typeorm-account.repository';
+import { type AccountAbstractRepository } from '../../modules/account/account.abstract.repository';
 import { CategoryService } from '../../modules/category/category.service';
 import { signedAmount } from '../../common/money/signed-amount';
 import { CurrencyRegistry } from '../../modules/currency/currency.registry';
@@ -25,6 +26,11 @@ export class TypeOrmUnitOfWorkAbstractRepository extends UnitOfWorkAbstractRepos
     private readonly categoryService: CategoryService,
   ) {
     super();
+  }
+
+  /** An account repository bound to this DB transaction's connection. */
+  private accountsFor(manager: EntityManager): AccountAbstractRepository {
+    return new TypeOrmAccountRepository(manager.getRepository(AccountEntity));
   }
 
   createManual(
@@ -44,7 +50,7 @@ export class TypeOrmUnitOfWorkAbstractRepository extends UnitOfWorkAbstractRepos
         source: SourceTransactionEnum.Manual,
       });
       const saved = await manager.save(transaction);
-      await manager.increment(AccountEntity, { id: account.id }, 'balance', delta.toString());
+      await this.accountsFor(manager).addToBalance(account.id, delta);
       return saved;
     });
   }
@@ -100,12 +106,7 @@ export class TypeOrmUnitOfWorkAbstractRepository extends UnitOfWorkAbstractRepos
       const save = await manager.save(transaction);
 
       if (!delta.isZero()) {
-        await manager.increment(
-          AccountEntity,
-          { id: entity.accountId },
-          'balance',
-          delta.toString(),
-        );
+        await accRepo.addToBalance(account.id, delta);
       }
 
       return save;
@@ -142,7 +143,7 @@ export class TypeOrmUnitOfWorkAbstractRepository extends UnitOfWorkAbstractRepos
       const result = await manager.softDelete(TransactionEntity, { id, deletedAt: IsNull() });
       if (!result.affected) throw new NotFoundException(`Transaction with id: ${id} not found`);
 
-      await manager.decrement(AccountEntity, { id: account.id }, 'balance', delta.toString());
+      await accRepo.addToBalance(account.id, delta.negate());
     });
   }
 
@@ -176,21 +177,9 @@ export class TypeOrmUnitOfWorkAbstractRepository extends UnitOfWorkAbstractRepos
         }),
       );
 
-      // Update balance of Account From
-      await manager.decrement(
-        AccountEntity,
-        { id: body.fromAccountId },
-        'balance',
-        amount.toString(),
-      );
-
-      // Update balance of Account To
-      await manager.increment(
-        AccountEntity,
-        { id: body.toAccountId },
-        'balance',
-        amount.toString(),
-      );
+      const accounts = this.accountsFor(manager);
+      await accounts.addToBalance(body.fromAccountId, amount.negate());
+      await accounts.addToBalance(body.toAccountId, amount);
     });
   }
 }

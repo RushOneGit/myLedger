@@ -58,7 +58,7 @@ ADR: module structure and configuration → [ ] written
 - [x] Repository pattern: domain services don't use TypeORM directly
 - [x] Balance = sum of transactions; save + balance update in one DB transaction
 - [x] Transfer between own cash accounts: two records, one DB transaction, rollback on error
-- [ ] Optimistic locking (`@VersionColumn`) on `Account`
+- [x] Optimistic locking (`@VersionColumn`) on `Account`
 - [ ] Integration tests with Testcontainers: rollback, version conflict, 20 parallel requests
 - [ ] Seed script with fake demo data
 - [ ] _Nice to have, low priority, doesn't block the block:_ practise `vi.spyOn` with unit tests (plus `restoreMocks: true` in vitest config)

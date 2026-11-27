@@ -5,6 +5,7 @@ import { FindManyOptions, ILike, Repository } from 'typeorm';
 import { AccountEntity } from './account.entity';
 import { QueryAccountDto } from './dtos/query-account.dto';
 import { OrderEnum } from '../../common/enums';
+import { type Money } from '../../common/money';
 
 @Injectable()
 export class TypeOrmAccountRepository extends AccountAbstractRepository {
@@ -68,6 +69,21 @@ export class TypeOrmAccountRepository extends AccountAbstractRepository {
       data,
     );
     return !!rs.affected;
+  }
+
+  async addToBalance(id: string, delta: Money): Promise<void> {
+    await this.accountRepository
+      .createQueryBuilder()
+      .update(AccountEntity)
+      .set({
+        balance: () => 'balance + :delta',
+        // TypeORM appends "version = version + 1" to every UPDATE unless the version column
+        // is set explicitly. Setting it to itself keeps balance changes out of the version.
+        version: () => 'version',
+      })
+      .where('id = :id', { id })
+      .setParameter('delta', delta.toString())
+      .execute();
   }
 
   existsActiveByName(userId: string, name: string): Promise<boolean> {
