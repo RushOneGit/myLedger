@@ -25,7 +25,8 @@
     "migration:create": "typeorm-ts-node-commonjs migration:create src/database/migrations/$npm_config_name",
     "migration:run": "npm run typeorm -- migration:run",
     "migration:revert": "npm run typeorm -- migration:revert",
-    "migration:show": "npm run typeorm -- migration:show"
+    "migration:show": "npm run typeorm -- migration:show",
+    "seed": "ts-node src/database/seeds/demo.seed.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",

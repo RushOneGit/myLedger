@@ -60,7 +60,7 @@ ADR: module structure and configuration → [ ] written
 - [x] Transfer between own cash accounts: two records, one DB transaction, rollback on error
 - [x] Optimistic locking (`@VersionColumn`) on `Account`
 - [ ] Integration tests with Testcontainers: rollback, version conflict, 20 parallel requests
-- [ ] Seed script with fake demo data
+- [x] Seed script with fake demo data (`npm run seed -w server`, user `demo@myledger.local`)
 - [ ] _Nice to have, low priority, doesn't block the block:_ practise `vi.spyOn` with unit tests (plus `restoreMocks: true` in vitest config)
   - `AuthService` with a real `JwtService`: spy on `signAsync` and check the refresh payload and `expiresIn: '7d'`; try spying on `argon2.hash` to see why ESM needs `vi.mock`
   - `CurrencyRegistry`: `subtract()` calls `money()` twice; `onModuleInit()` calls `reload()`
