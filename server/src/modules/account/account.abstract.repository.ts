@@ -9,6 +9,9 @@ export abstract class AccountAbstractRepository {
   abstract findOne(userId: string, id: string): Promise<AccountEntity | null>;
   abstract create(data: Partial<AccountEntity>): Promise<AccountEntity>;
   /** Merges `data` into `entity` and persists it. */
-  abstract update(entity: AccountEntity, data: Partial<AccountEntity>): Promise<AccountEntity>;
+  abstract update(
+    entity: AccountEntity,
+    data: Partial<Pick<AccountEntity, 'name' | 'archivedFlag'>>,
+  ): Promise<boolean>;
   abstract existsActiveByName(userId: string, name: string): Promise<boolean>;
 }

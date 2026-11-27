@@ -21,6 +21,7 @@ The main goal is **learning**, not the product. I want to understand, by buildin
 - Caching with Redis and cache invalidation
 - Authentication with access and refresh tokens
 - Testing: unit, integration (Testcontainers), e2e
+- MCP (Model Context Protocol): exposing my own system to AI clients — tools, stdio and Streamable HTTP transports, OAuth 2.1 (my own authorization server)
 - Docker, Kubernetes, CI/CD, infrastructure as code
 
 The product is useful to me, which keeps me motivated. But when "faster" and "understood" conflict, **understood wins**.
@@ -43,18 +44,19 @@ The product is useful to me, which keeps me motivated. But when "faster" and "un
 ## MVP scope
 
 1. Accounts (Mono, Binance, cash) and manual cash transactions
-2. Monobank sync (backfill + webhook)
-3. Binance Excel/CSV import
-4. Automatic categorization (user rules, MCC) with manual override
-5. Detection of transfers between own accounts (not counted as spending)
-6. Monthly reports, Excel export
-7. Deployed on a public HTTPS URL with CI/CD
+2. MCP server: Claude can query my ledger (read-only), locally over stdio and remotely with OAuth 2.1
+3. Monobank sync (backfill + webhook)
+4. Binance Excel/CSV import
+5. Automatic categorization (user rules, MCC) with manual override
+6. Detection of transfers between own accounts (not counted as spending)
+7. Monthly reports, Excel export
+8. Deployed on a public HTTPS URL with CI/CD
 
 Crypto is shown **separately in USDT**, without conversion to UAH.
 
 ## Not in the MVP
 
-Shared budget, notifications, net worth over time, month closing, multi-currency conversion, second cloud target, React client. See [`BACKLOG.md`](BACKLOG.md).
+Shared budget, notifications, net worth over time, month closing, multi-currency conversion, second cloud target, React client, MCP write tools, real data through MCP. See [`BACKLOG.md`](BACKLOG.md).
 
 ## Architecture
 
@@ -70,22 +72,27 @@ Vue SPA ──HTTP──► NestJS API ─────────────�
                                  Worker ─────────┘
                        (Mono backfill, Binance import,
                         categorization, report export)
+
+Claude (MCP client) ──stdio / HTTP + OAuth 2.1──► MCP server ──► domain services ──► PostgreSQL
+                                                  (read-only tools)
 ```
 
 - **Modular monolith**: one codebase, modules per domain area
 - **Worker**: second process from the same codebase, consumes RabbitMQ
+- **MCP server**: third entrypoint from the same codebase; calls domain services directly (no HTTP hop); read-only tools; the user comes from a token, never from tool input
 - **Facts first, meaning later**: a transaction is saved as a fact (amount, date, source); category and transfer links are added afterwards and may change
 - **Write side and read side separate**: entry points write transactions; reports only read
 
 ## Stack
 
-| Layer    | Choice                                                                    |
-| -------- | ------------------------------------------------------------------------- |
-| Backend  | NestJS, TypeScript (strict), TypeORM                                      |
-| Data     | PostgreSQL (prod: Neon free), Redis                                       |
-| Queue    | RabbitMQ                                                                  |
-| Frontend | Vue 3, minimal                                                            |
-| Infra    | Docker, k3d locally, k3s on Oracle Always Free, Terraform, GitHub Actions |
+| Layer    | Choice                                                                       |
+| -------- | ---------------------------------------------------------------------------- |
+| Backend  | NestJS, TypeScript (strict), TypeORM                                         |
+| Data     | PostgreSQL (prod: Neon free), Redis                                          |
+| Queue    | RabbitMQ                                                                     |
+| AI       | MCP server (`@modelcontextprotocol/sdk`), own OAuth 2.1 authorization server |
+| Frontend | Vue 3, minimal                                                               |
+| Infra    | Docker, k3d locally, k3s on Oracle Always Free, Terraform, GitHub Actions    |
 
 ## Success criteria
 

@@ -8,6 +8,7 @@ import {
   OneToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
+  VersionColumn,
 } from 'typeorm';
 import { UserEntity } from '../user/user.entity';
 import { TransactionEntity } from '../transaction/transaction.entity';
@@ -96,4 +97,7 @@ export class AccountEntity {
     type: 'timestamptz',
   })
   updatedAt: Date;
+
+  @VersionColumn({ name: 'version', default: 1 })
+  version: number;
 }

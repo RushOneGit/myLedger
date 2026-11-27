@@ -1,6 +1,6 @@
 # Progress
 
-Updated: 2026-11-06
+Updated: 2026-11-26
 
 ## Now
 
@@ -16,13 +16,14 @@ Updated: 2026-11-06
 | ----- | ----------------------------------- | -------------- |
 | 0     | Foundation                          | ✅ Done        |
 | 1     | Domain core and transactions        | 🟡 In progress |
-| 2     | Monobank sync (synchronous)         | ⬜             |
-| 3     | RabbitMQ: backfill, webhook, outbox | ⬜             |
-| 4     | Binance Excel/CSV import            | ⬜             |
-| 5     | Categorization and transfers        | ⬜             |
-| 6     | Reports and Redis                   | ⬜             |
-| 7     | Docker, Kubernetes, deploy          | ⬜             |
-| 8     | E2E, Vue, polish                    | ⬜             |
+| 2     | MCP server (stdio → HTTP + OAuth)   | ⬜             |
+| 3     | Monobank sync (synchronous)         | ⬜             |
+| 4     | RabbitMQ: backfill, webhook, outbox | ⬜             |
+| 5     | Binance Excel/CSV import            | ⬜             |
+| 6     | Categorization and transfers        | ⬜             |
+| 7     | Reports and Redis                   | ⬜             |
+| 8     | Docker, Kubernetes, deploy          | ⬜             |
+| 9     | E2E, Vue, polish                    | ⬜             |
 
 Dates are a guide, not a deadline: a block is closed only when it's fully done.
 
@@ -70,9 +71,54 @@ Done when: a broken rollback is caught by a test; 20 parallel updates of one acc
 
 ADR: money storage; optimistic vs pessimistic locking; authentication approach → [ ] written
 
-## Block 2 — Monobank sync, synchronous ⬜
+## Block 2 — MCP server ⬜
 
-Goal: transactions from my Mono cards for the last month arrive with one command, without duplicates. Synchronous first, to understand the API; queues come in block 3.
+Goal: Claude Code can query my ledger (fake seed data) through my own MCP server: first locally over stdio, then remotely over Streamable HTTP with OAuth 2.1. Read-only.
+
+Zone: **Learning**. Claude explains and reviews, I write the code.
+
+Depends on: Block 1 seed script with fake demo data.
+
+### Theory first
+
+- [ ] Read the MCP spec (modelcontextprotocol.io): lifecycle (initialize → capabilities → operation → shutdown), JSON-RPC 2.0 messages, tools vs resources vs prompts, stdio vs Streamable HTTP. Write a note in my own words in the ADR
+- [ ] Read the MCP authorization spec: the MCP server is an OAuth 2.1 **resource server**; protected resource metadata (RFC 9728), authorization server metadata (RFC 8414), dynamic client registration (RFC 7591), PKCE, the `resource` parameter (RFC 8707), token audience checks
+
+### Phase A — local, stdio
+
+- [ ] Third entrypoint `mcp` from the same codebase (next to `api` and `worker`), official TypeScript SDK `@modelcontextprotocol/sdk`. It calls domain services and repositories, never controllers or HTTP
+- [ ] stdio rule: stdout carries only protocol messages; logs go to stderr
+- [ ] Personal access token (PAT): CLI command creates it for a user, the token is shown once, only a hash is stored; revocable; `last_used_at`
+- [ ] The MCP process reads the PAT from env (MCP client config), resolves it to a user at startup and refuses to start on an invalid or revoked token. The token is never logged
+- [ ] Tools (read-only):
+  - `list_accounts`: balance as a string + currency; archived accounts excluded by default
+  - `list_transactions`: filter by account, `from` / `to` as ISO-8601 moments **with offset**, half-open `[from, to)`, on `occurred_at`; pagination with a max page size
+  - `get_account_balance`: one account's balance, computed by the server
+- [ ] Tool input schemas reuse the same validation rules as the HTTP list DTOs (no second, weaker set of rules)
+- [ ] No `userId` in any tool input; another user's account → "not found", same as 404 in the API
+- [ ] Tool errors: validation problems are returned as tool errors the model can read and fix (e.g. "date needs an offset"), not as protocol crashes
+- [ ] Tool names, descriptions and schemas are written as API design: the model reads them to decide what to call
+- [ ] Register with Claude Code (`claude mcp add`), ask about the seed data; inspect traffic with the MCP Inspector
+- [ ] Tests: tools against a real DB (Testcontainers) through an in-memory MCP client; user A's PAT never sees user B's data; a bare date is rejected; archived account excluded
+
+### Phase B — remote, Streamable HTTP + own OAuth 2.1 authorization server
+
+- [ ] Streamable HTTP transport for the MCP server (single endpoint, e.g. `/mcp`); decide: stateless vs session (`Mcp-Session-Id`)
+- [ ] Minimal OAuth 2.1 authorization server in NestJS: authorization server metadata, dynamic client registration, `/authorize` (login + consent) with authorization code + PKCE (S256 only), `/token` (code exchange, refresh with rotation), redirect URI exact match
+- [ ] MCP server as a resource server: protected resource metadata endpoint; `401` with `WWW-Authenticate` pointing to it; validate signature, expiry, issuer and **audience** (token issued for this MCP server only, no token passthrough)
+- [ ] Scopes: at least `ledger:read`; write scopes do not exist yet
+- [ ] OAuth codes and tokens are stored hashed, short-lived, never logged
+- [ ] Origin header check on the HTTP endpoint (DNS rebinding); bind to localhost in dev
+- [ ] Test locally through a tunnel (public HTTPS URL to my machine) with Claude Code as the client
+- [ ] Tests: full flow code + PKCE → token → tool call; wrong audience → 401; expired token → 401; reused authorization code → rejected; foreign user's data still not visible
+
+Done when: Claude Code answers "what is my cash balance?" and "show my last 10 transactions" from seed data over stdio; a test proves user A's token can never read user B's data; a bare date like `2026-11-01` is rejected with a readable error; the same questions work over remote HTTP after the OAuth flow.
+
+ADR: MCP as a third entrypoint and tool design; MCP auth (PAT for stdio, own OAuth 2.1 AS for remote, why not token passthrough); data policy (fake data only until a new ADR) → [ ] written
+
+## Block 3 — Monobank sync, synchronous ⬜
+
+Goal: transactions from my Mono cards for the last month arrive with one command, without duplicates. Synchronous first, to understand the API; queues come in block 4.
 
 - [ ] Get a personal token at api.monobank.ua; read the official docs (amount format, statement fields, limits)
 - [ ] Token storage: AES-256-GCM encryption, key from env; token never in logs (masking in the logger)
@@ -80,7 +126,7 @@ Goal: transactions from my Mono cards for the last month arrive with one command
 - [ ] `client-info` → create / update MONO accounts
 - [ ] `statement` for the last 31 days → mapping to the domain `Transaction` (anti-corruption layer: Mono types never leave the module)
 - [ ] `UNIQUE(source, external_id)` + `INSERT … ON CONFLICT DO NOTHING`: a repeated sync creates no duplicates; balance updated **only** for rows actually inserted
-- [ ] Rate limit 1 request / 60 s: simple in-memory guard for now (Redis in block 6)
+- [ ] Rate limit 1 request / 60 s: simple in-memory guard for now (Redis in block 7)
 - [ ] Unit tests for the mapping on recorded fixture responses; the HTTP client is mocked, the real API is never called in tests
 - [ ] Endpoint `POST /sync/monobank` (temporary, manual trigger)
 - [ ] Compare my calculated balance with the balance Mono reports
@@ -89,7 +135,7 @@ Done when: two syncs in a row give the same number of transactions; the token ca
 
 ADR: anti-corruption layer for external APIs; how secrets are stored → [ ] written
 
-## Block 3 — RabbitMQ: backfill, webhook, outbox ⬜
+## Block 4 — RabbitMQ: backfill, webhook, outbox ⬜
 
 Goal: a year of Mono history loads in the background; new transactions arrive by webhook; no event is lost even when the broker is down.
 
@@ -108,7 +154,7 @@ Done when: `docker compose kill worker` during backfill → after restart everyt
 
 ADR: why outbox instead of "save to DB, then publish"; retry and DLQ strategy → [ ] written
 
-## Block 4 — Binance Excel/CSV import ⬜
+## Block 5 — Binance Excel/CSV import ⬜
 
 Goal: an uploaded Binance file is processed in the background; re-importing the same or overlapping file creates no duplicates; errors are visible per row.
 
@@ -118,7 +164,7 @@ Goal: an uploaded Binance file is processed in the background; re-importing the 
 - [ ] One parser per file type (Strategy): detect the type by column headers
 - [ ] Row validation → `ImportError(row, message)`; invalid rows don't stop the import
 - [ ] Write in chunks of 500 rows, each chunk = one DB transaction
-- [ ] Deduplication: hash of the row's key fields as `external_id` → the same `UNIQUE` as block 2
+- [ ] Deduplication: hash of the row's key fields as `external_id` → the same `UNIQUE` as block 3
 - [ ] Crypto amounts stored in the original asset; reports show a separate block in USDT
 - [ ] `GET /imports/:id` (status for polling), `GET /imports/:id/errors.xlsx` (error file via `exceljs`)
 - [ ] Tests: every fixture file; a broken file → `FAILED` + DLQ; re-import → 0 new rows
@@ -127,14 +173,14 @@ Done when: importing two files with overlapping periods gives the correct number
 
 ADR: streaming vs loading the whole file; deduplication strategy → [ ] written
 
-## Block 5 — Categorization and transfers ⬜
+## Block 6 — Categorization and transfers ⬜
 
 Goal: every transaction gets a category automatically; a Mono → Binance transfer is not counted as spending.
 
 - [ ] Category list + mapping of merchant category codes (MCC, check Mono docs) to my categories
 - [ ] User rules: "description contains Silpo → Groceries", rule priority
 - [ ] Rule engine (Strategy / Chain of Responsibility): user rule → MCC → uncategorized
-- [ ] Categorization as a consumer of `TransactionCreated` from block 3 (not inside the import code)
+- [ ] Categorization as a consumer of `TransactionCreated` from block 4 (not inside the import code)
 - [ ] Rule change → background re-categorization in batches, each batch one DB transaction
 - [ ] Manual category choice has priority and is never overwritten by rules
 - [ ] Decide: transfer pair as pointers on both rows vs a separate `transfers` table → ADR
@@ -146,7 +192,7 @@ Done when: after import ≥ 90% of my transactions have a category without manua
 
 ADR: transfer matching algorithm and its limits; transfer pair model → [ ] written
 
-## Block 6 — Reports and Redis ⬜
+## Block 7 — Reports and Redis ⬜
 
 Goal: monthly reports come from cache, are fresh after every new transaction, and export to Excel.
 
@@ -158,16 +204,17 @@ Goal: monthly reports come from cache, are fresh after every new transaction, an
 - [ ] Cache stampede protection (lock on recompute, or short TTL + jitter)
 - [ ] Monobank rate limiter moves from memory to Redis (correct with two workers)
 - [ ] Redis down → API answers from the DB (graceful degradation), with a test
+- [ ] MCP report tool (e.g. `spending_by_category` for a month), reusing the report service and its cache
 
 Done when: the second report request doesn't hit Postgres (visible in `redis-cli MONITOR`); a new transaction changes the report immediately; `docker compose stop redis` doesn't break the API.
 
 ADR: what to cache and how to invalidate; why the rate limiter is in Redis → [ ] written
 
-## Block 7 — Docker, Kubernetes, deploy ⬜
+## Block 8 — Docker, Kubernetes, deploy ⬜
 
 Goal: MyLedger runs on a public HTTPS URL; every merge to `main` deploys automatically.
 
-- [ ] Multi-stage Dockerfile for api and worker, non-root user, build for amd64 + arm64 (`docker buildx`), push to GHCR
+- [ ] Multi-stage Dockerfile for api, worker and mcp, non-root user, build for amd64 + arm64 (`docker buildx`), push to GHCR
 - [ ] Disable Husky in the production build (devDependencies aren't installed there)
 - [ ] k3d locally: Deployments for api and worker, Services, ConfigMap, Secrets; Redis and RabbitMQ in the cluster
 - [ ] Liveness (`/health/live`) and readiness (`/health/ready`) probes; resource requests / limits
@@ -177,6 +224,7 @@ Goal: MyLedger runs on a public HTTPS URL; every merge to `main` deploys automat
 - [ ] Oracle Cloud Always Free: ARM VM, k3s, firewall; prod Postgres on Neon free (`DATABASE_URL` in a Secret)
 - [ ] Terraform for the Oracle resources (VM, network), state not in git
 - [ ] Ingress (Traefik in k3s) + TLS certificate; Mono webhook pointed at the prod URL
+- [ ] Remote MCP server + OAuth authorization server from Block 2 on the prod URL (Deployment, Ingress route, signing key in a Secret)
 - [ ] GitHub Actions CD: tests → build → push → `kubectl apply` / rollout; secrets only in GitHub Secrets
 - [ ] Checks: `kubectl delete pod` → recovers; rolling update without failed requests; rollback via `git revert`
 
@@ -184,7 +232,7 @@ Done when: a broken test in a PR → nothing deployed; a green merge → new ver
 
 ADR: why k3s on Oracle + Neon; how secrets work in CI and the cluster → [ ] written
 
-## Block 8 — E2E, Vue, polish ⬜
+## Block 9 — E2E, Vue, polish ⬜
 
 Goal: minimal UI, e2e tests for key flows, a README that lets a stranger run the project in under 15 minutes.
 

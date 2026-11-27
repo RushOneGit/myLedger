@@ -122,7 +122,7 @@ describe('Accounts e2e', () => {
       await request(app.getHttpServer())
         .delete(`/api/accounts/${archivedId}`)
         .set('Authorization', `Bearer ${owner.accessToken}`)
-        .expect(200);
+        .expect(204);
     });
 
     const listIds = async (query: Record<string, string> = {}): Promise<string[]> => {

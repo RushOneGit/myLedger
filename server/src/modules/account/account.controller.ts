@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -55,15 +57,13 @@ export class AccountController {
     @CurrentUser() userId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateNameAccountDto,
-  ): Promise<AccountEntity> {
+  ): Promise<boolean> {
     return this.accountService.updateName(userId, id, dto);
   }
 
   @Delete(':id')
-  delete(
-    @CurrentUser() userId: string,
-    @Param('id', ParseUUIDPipe) id: string,
-  ): Promise<AccountEntity> {
+  @HttpCode(HttpStatus.NO_CONTENT)
+  delete(@CurrentUser() userId: string, @Param('id', ParseUUIDPipe) id: string): Promise<boolean> {
     return this.accountService.delete(userId, id);
   }
 }

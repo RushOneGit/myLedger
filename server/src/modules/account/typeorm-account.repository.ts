@@ -40,10 +40,17 @@ export class TypeOrmAccountRepository extends AccountAbstractRepository {
     return this.accountRepository.findAndCount(opt);
   }
 
-  async findOne(userId: string, id: string): Promise<AccountEntity | null> {
-    return this.accountRepository.findOneBy({
-      userId,
-      id,
+  async findOne(
+    userId: string,
+    id: string,
+    forUpdate: boolean = false,
+  ): Promise<AccountEntity | null> {
+    return this.accountRepository.findOne({
+      where: {
+        userId,
+        id,
+      },
+      ...(forUpdate ? { lock: { mode: 'for_no_key_update', tables: ['accounts'] } } : {}),
     });
   }
 
@@ -52,9 +59,15 @@ export class TypeOrmAccountRepository extends AccountAbstractRepository {
     return this.accountRepository.save(entity);
   }
 
-  async update(entity: AccountEntity, data: Partial<AccountEntity>): Promise<AccountEntity> {
-    const merged = this.accountRepository.merge(entity, data);
-    return this.accountRepository.save(merged);
+  async update(
+    entity: AccountEntity,
+    data: Partial<Pick<AccountEntity, 'name' | 'archivedFlag'>>,
+  ): Promise<boolean> {
+    const rs = await this.accountRepository.update(
+      { id: entity.id, userId: entity.userId, version: entity.version },
+      data,
+    );
+    return !!rs.affected;
   }
 
   existsActiveByName(userId: string, name: string): Promise<boolean> {

@@ -7,7 +7,10 @@ User 1 ──── * Account 1 ──── * Transaction * ──── 0..1 C
   │                                 │                     ▲
   └──────────── * Category ─────────┼─────────────────────┘ (user's own; system ones have no owner)
                                     │
-                      Transaction 0..1 ── 0..1 Transaction   (transfer pair, Block 5)
+                      Transaction 0..1 ── 0..1 Transaction   (transfer pair, Block 6)
+
+User 1 ──── * PersonalAccessToken                            (MCP stdio, Block 2)
+User 1 ──── * OAuth authorization codes / tokens             (MCP remote, Block 2, designed in the ADR)
 
 currencies ◄── accounts.currency_code              (required)
 currencies ◄── transactions.original_currency_code (nullable)
@@ -25,7 +28,7 @@ Foreign keys always live on the "many" side (many-to-one). Inverse one-to-many r
 | email         | unique                                                                                                       |
 | password hash | never selected by default, never returned or logged                                                          |
 | created at    |                                                                                                              |
-| time_zone     | _planned, Block 6_: IANA name (e.g. `Europe/Kyiv`), used for server-side grouping by day or month in reports |
+| time_zone     | _planned, Block 7_: IANA name (e.g. `Europe/Kyiv`), used for server-side grouping by day or month in reports |
 
 Users are created by a CLI command. No public registration.
 
@@ -73,7 +76,7 @@ Only CASH accounts are created via API; MONO / BINANCE come from sync and import
 | category set manually                   | flag; rules never overwrite a manual choice                                                                                                                 |
 | mcc                                     | from Mono; nullable                                                                                                                                         |
 | kind                                    | `INCOME` / `EXPENSE` / `TRANSFER`                                                                                                                           |
-| transfer pair                           | nullable self-reference (or a `transfers` table, decided in Block 5)                                                                                        |
+| transfer pair                           | nullable self-reference (or a `transfers` table, decided in Block 6)                                                                                        |
 | source                                  | `MANUAL` / `MONO` / `BINANCE_IMPORT`                                                                                                                        |
 | external_id                             | bank id or hash of an import row; empty for manual                                                                                                          |
 | original_amount, original_currency_code | only when the operation currency differs from the account currency                                                                                          |
@@ -94,6 +97,25 @@ Unique: `(source, external_id)`.
 
 Reference data, created by a seed migration.
 
+### PersonalAccessToken _(planned, Block 2)_
+
+| Field        | Notes                                                                                  |
+| ------------ | -------------------------------------------------------------------------------------- |
+| id           |                                                                                        |
+| user         | many-to-one, required                                                                  |
+| name         | label, e.g. "claude-code laptop"                                                       |
+| token hash   | only the hash is stored; the token is shown once at creation; never returned or logged |
+| scopes       | `ledger:read` for now                                                                  |
+| last_used_at | `timestamptz`, nullable                                                                |
+| revoked_at   | `timestamptz`, nullable; a revoked token is rejected                                   |
+| created_at   | `timestamptz`                                                                          |
+
+Created by a CLI command. Used by the MCP server over stdio: resolved to a user at startup.
+
+### OAuth 2.1 entities _(planned, Block 2 Phase B)_
+
+Registered clients (dynamic client registration, exact redirect URIs), authorization codes (short-lived, single use, PKCE challenge), access and refresh tokens (hashed, audience = the MCP server, refresh rotation). The exact model is decided in the Block 2 ADR.
+
 ## Invariants
 
 | Rule                                                        | Enforced by                                                                                                       |
@@ -107,6 +129,8 @@ Reference data, created by a seed migration.
 | Synced amount and date are read-only                        | Service rule + explicit API error                                                                                 |
 | A transaction's category is a system one or the same user's | Domain logic                                                                                                      |
 | Every query filters by the current user                     | Services; user id only from auth context                                                                          |
+| MCP tools act only for the token's user                     | PAT / OAuth token resolved to a user by the server; no user field in tool input                                   |
+| MCP is read-only                                            | Only read tools are registered; writes need an ADR                                                                |
 | All timestamps are moments in UTC                           | `timestamptz` columns                                                                                             |
 | The server never guesses a time zone                        | Filters take ISO-8601 moments with an offset, half-open `[from, to)`; reports use the user's IANA zone (ADR-0010) |
 

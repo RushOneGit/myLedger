@@ -60,11 +60,18 @@ export class TypeOrmTransactionAbstractRepository extends TransactionAbstractRep
     });
   }
 
-  findOneManual(id: string, userId: string): Promise<TransactionEntity | null> {
-    return this.TransactionAbstractRepository.findOneBy({
-      id,
-      account: { userId },
-      source: SourceTransactionEnum.Manual,
+  findOneManual(
+    id: string,
+    userId: string,
+    forUpdate: boolean = false,
+  ): Promise<TransactionEntity | null> {
+    return this.TransactionAbstractRepository.findOne({
+      where: {
+        id,
+        account: { userId },
+        source: SourceTransactionEnum.Manual,
+      },
+      ...(forUpdate ? { lock: { mode: 'for_no_key_update', tables: ['transactions'] } } : {}),
     });
   }
 

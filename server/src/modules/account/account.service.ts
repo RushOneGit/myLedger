@@ -48,15 +48,19 @@ export class AccountService {
     return findOne;
   }
 
-  async updateName(userId: string, id: string, dto: UpdateNameAccountDto): Promise<AccountEntity> {
+  async updateName(userId: string, id: string, dto: UpdateNameAccountDto): Promise<boolean> {
     const find = await this.findOne(userId, id);
     if (dto.name !== find.name) await this.assertNameIsFree(userId, dto.name);
-    return this.accountRepository.update(find, dto);
+    const rs = await this.accountRepository.update(find, dto);
+    if (!rs) throw new ConflictException('Conflict in request');
+    return rs;
   }
 
-  async delete(userId: string, id: string): Promise<AccountEntity> {
+  async delete(userId: string, id: string): Promise<boolean> {
     const find = await this.findOne(userId, id);
-    return this.accountRepository.update(find, { archivedFlag: true });
+    const rs = await this.accountRepository.update(find, { archivedFlag: true });
+    if (!rs) throw new ConflictException('Conflict in request');
+    return rs;
   }
 
   private async assertNameIsFree(userId: string, name: string): Promise<void> {

@@ -14,18 +14,16 @@ export abstract class UnitOfWorkAbstractRepository {
   ): Promise<TransactionEntity>;
 
   abstract updateManual(
-    entity: TransactionEntity,
-    accountId: string,
+    userId: string,
+    id: string,
     dto: UpdateManualTransactionDto,
-    newAmount: Money,
-    delta: Money,
   ): Promise<TransactionEntity>;
 
   /**
-   * Soft-deletes the transaction and reverts its effect on the balance, atomically.
-   * Returns false if the row was already deleted (nothing changed).
+   * Locks the transaction row, soft-deletes it and reverts its effect on the balance, atomically.
+   * Throws NotFound if the row doesn't exist, isn't the user's, or was already deleted.
    */
-  abstract deleteManual(id: string, accountId: string, delta: Money): Promise<boolean>;
+  abstract deleteManual(userId: string, id: string): Promise<void>;
 
   abstract createManualTransfer(
     body: CreateManualTransferTransactionDto,

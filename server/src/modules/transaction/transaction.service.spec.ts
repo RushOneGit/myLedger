@@ -5,7 +5,6 @@ import { Money } from '../../common/money';
 import { AccountTypeEnum } from '../account/account.entity';
 import { TransactionKindEnum } from './transaction.entity';
 import { TransactionService } from './transaction.service';
-import { randomUUID } from 'node:crypto';
 import { categoryData } from '../../../test/fixtures/category.fixture';
 
 function setup() {
@@ -112,71 +111,35 @@ describe('TransactionService', () => {
     });
   });
 
+  // The lookup, the 404/409 rules and the delta calculation run inside the unit of work,
+  // under a row lock (see TypeOrmUnitOfWorkAbstractRepository.updateManual). They are covered
+  // end to end in test/transaction.e2e.spec.ts; here we only check the delegation.
   describe('Update manual', () => {
-    it('throws 404 when the transaction is not manual (findOneManual returns null)', async () => {
-      const { service, transactionAbstractRepository, unitOfWork } = setup();
-      transactionAbstractRepository.findOneManual.mockResolvedValue(null);
+    const dto = {
+      operationDate: '2026-11-01T10:00:00+02:00',
+      amount: '100',
+      kind: TransactionKindEnum.Income,
+    };
 
-      await expect(
-        service.updateManual(userId, 'tx-1', {
-          operationDate: '2026-11-01T10:00:00+02:00',
-          categoryId: categoryData.id,
-          amount: '100',
-          kind: TransactionKindEnum.Income,
-        }),
-      ).rejects.toThrow(NotFoundException);
+    it('delegates to unitOfWork with the user, the id and the dto, and returns its result', async () => {
+      const { service, unitOfWork } = setup();
+      const saved = { id: 'tx-1' };
+      unitOfWork.updateManual.mockResolvedValue(saved);
 
-      expect(transactionAbstractRepository.findOneManual).toHaveBeenCalledWith('tx-1', userId);
-      expect(unitOfWork.updateManual).not.toHaveBeenCalled();
+      await expect(service.updateManual(userId, 'tx-1', dto)).resolves.toBe(saved);
+
+      expect(unitOfWork.updateManual).toHaveBeenCalledExactlyOnceWith(userId, 'tx-1', dto);
     });
-    it.each([
-      [TransactionKindEnum.Expense, '100', TransactionKindEnum.Income, '100', '200'],
-      [TransactionKindEnum.Income, '100', TransactionKindEnum.Expense, '100', '-200'],
-      [TransactionKindEnum.Expense, '100', TransactionKindEnum.Expense, '150', '-50'],
-      [TransactionKindEnum.Income, '100', TransactionKindEnum.Income, '150', '50'],
-      [TransactionKindEnum.Expense, '100', TransactionKindEnum.Expense, '100', '0'],
-      [TransactionKindEnum.Expense, '0.2', TransactionKindEnum.Income, '0.5', '0.7'],
-    ])('%s %s -> %s %s gives %s', async (oldKind, oldAmount, newKind, newAmount, deltaResult) => {
-      const { service, transactionAbstractRepository, unitOfWork } = setup();
-      const id = `tx-${randomUUID()}`;
-      transactionAbstractRepository.findOneManual.mockResolvedValue({
-        id,
-        accountId: accountCash.id,
-        kind: oldKind,
-        amount: oldAmount,
-      });
 
-      await service.updateManual(userId, id, {
-        operationDate: '2026-11-01T10:00:00+02:00',
-        amount: newAmount,
-        kind: newKind,
-      });
+    it.each([new NotFoundException(), new ConflictException()])(
+      'propagates %s from unitOfWork',
+      async (error) => {
+        const { service, unitOfWork } = setup();
+        unitOfWork.updateManual.mockRejectedValue(error);
 
-      expect(unitOfWork.updateManual).toHaveBeenCalledOnce();
-      const delta = unitOfWork.updateManual.mock.calls[0]?.[4] as Money;
-
-      expect(delta.toString()).toBe(deltaResult);
-    });
-    it('throws 409', async () => {
-      const { service, transactionAbstractRepository, unitOfWork } = setup();
-      transactionAbstractRepository.findOneManual.mockResolvedValue({
-        id: 'tx-1',
-        accountId: accountCash.id,
-        kind: TransactionKindEnum.Transfer,
-        amount: '100',
-      });
-
-      await expect(
-        service.updateManual(userId, 'tx-1', {
-          operationDate: '2026-11-01T10:00:00+02:00',
-          categoryId: categoryData.id,
-          amount: '100',
-          kind: TransactionKindEnum.Expense,
-        }),
-      ).rejects.toThrow(ConflictException);
-
-      expect(unitOfWork.updateManual).not.toHaveBeenCalled();
-    });
+        await expect(service.updateManual(userId, 'tx-1', dto)).rejects.toBe(error);
+      },
+    );
   });
 
   describe('Update category', () => {
@@ -242,66 +205,26 @@ describe('TransactionService', () => {
     });
   });
 
+  // Same as update: the rules live in the unit of work and are covered by the e2e tests.
   describe('Delete manual', () => {
-    it.each([
-      [TransactionKindEnum.Expense, '100', '-100'],
-      [TransactionKindEnum.Income, '100', '100'],
-    ])(
-      "passes the %s's signed effect to unitOfWork (it decrements it)",
-      async (kind, amount, deltaResult) => {
-        const { service, transactionAbstractRepository, unitOfWork } = setup();
-        const id = `tx-${randomUUID()}`;
-        transactionAbstractRepository.findOneManual.mockResolvedValue({
-          id,
-          accountId: accountCash.id,
-          amount,
-          kind,
-        });
-        unitOfWork.deleteManual.mockResolvedValue(true);
+    it('delegates to unitOfWork with the user and the id', async () => {
+      const { service, unitOfWork } = setup();
+      unitOfWork.deleteManual.mockResolvedValue(undefined);
 
-        await service.deleteManual(userId, id);
+      await service.deleteManual(userId, 'tx-1');
 
-        expect(unitOfWork.deleteManual).toHaveBeenCalledOnce();
-        const delta = unitOfWork.deleteManual.mock.calls[0]?.[2] as Money;
-        expect(delta.toString()).toBe(deltaResult);
+      expect(unitOfWork.deleteManual).toHaveBeenCalledExactlyOnceWith(userId, 'tx-1');
+    });
+
+    it.each([new NotFoundException(), new ConflictException()])(
+      'propagates %s from unitOfWork',
+      async (error) => {
+        const { service, unitOfWork } = setup();
+        unitOfWork.deleteManual.mockRejectedValue(error);
+
+        await expect(service.deleteManual(userId, 'tx-1')).rejects.toBe(error);
       },
     );
-
-    it('throws 404 when unitOfWork.deleteManual returns false', async () => {
-      const { service, transactionAbstractRepository, unitOfWork } = setup();
-      transactionAbstractRepository.findOneManual.mockResolvedValue({
-        id: 'tx-1',
-        accountId: accountCash.id,
-        amount: '100',
-        kind: TransactionKindEnum.Expense,
-      });
-      unitOfWork.deleteManual.mockResolvedValue(false);
-
-      await expect(service.deleteManual(userId, 'tx-1')).rejects.toThrow(NotFoundException);
-    });
-
-    it('throws 404 when the transaction is not manual and does not call unitOfWork', async () => {
-      const { service, transactionAbstractRepository, unitOfWork } = setup();
-      transactionAbstractRepository.findOneManual.mockResolvedValue(null);
-
-      await expect(service.deleteManual(userId, 'tx-1')).rejects.toThrow(NotFoundException);
-
-      expect(unitOfWork.deleteManual).not.toHaveBeenCalled();
-    });
-
-    it('throws 409', async () => {
-      const { service, transactionAbstractRepository, unitOfWork } = setup();
-      transactionAbstractRepository.findOneManual.mockResolvedValue({
-        id: 'tx-1',
-        accountId: accountCash.id,
-        kind: TransactionKindEnum.Transfer,
-        amount: '100',
-      });
-
-      await expect(service.deleteManual(userId, 'tx-1')).rejects.toThrow(ConflictException);
-
-      expect(unitOfWork.deleteManual).not.toHaveBeenCalled();
-    });
   });
 
   describe('Create manual transfer', () => {

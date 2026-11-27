@@ -1,10 +1,5 @@
-import {
-  ConflictException,
-  Injectable,
-  NotFoundException,
-  UnprocessableEntityException,
-} from '@nestjs/common';
-import { TransactionEntity, TransactionKindEnum } from './transaction.entity';
+import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { TransactionEntity } from './transaction.entity';
 import { FindAllEntities } from '../../common/interfaces';
 import { QueryTransactionDto } from './dtos/query-transaction.dto';
 import { CreateTransactionDto } from './dtos/create-transaction.dto';
@@ -65,35 +60,7 @@ export class TransactionService {
     id: string,
     dto: UpdateManualTransactionDto,
   ): Promise<TransactionEntity> {
-    const entity = await this.transactionAbstractRepository.findOneManual(id, userId);
-    if (!entity)
-      throw new NotFoundException(
-        `Transaction with id: ${id} not found or the source of operation is not Manual`,
-      );
-
-    if (entity.kind === TransactionKindEnum.Transfer) {
-      throw new ConflictException(
-        'Transfer transactions cannot be edited here; they are managed as a pair',
-      );
-    }
-
-    const account = await this.accountService.findOne(userId, entity.accountId);
-
-    if (dto.categoryId) {
-      await this.categoryService.findOne(userId, dto.categoryId);
-    }
-
-    const oldEffect = signedAmount(
-      entity.kind,
-      this.currencyRegistry.money(entity.amount, account.currencyCode),
-    );
-
-    const newAmount = this.currencyRegistry.money(dto.amount, account.currencyCode);
-    const newEffect = signedAmount(dto.kind, newAmount);
-
-    const delta = newEffect.subtract(oldEffect);
-
-    return this.unitOfWork.updateManual(entity, account.id, dto, newAmount, delta);
+    return this.unitOfWork.updateManual(userId, id, dto);
   }
 
   async updateCategory(
@@ -115,22 +82,7 @@ export class TransactionService {
   }
 
   async deleteManual(userId: string, id: string): Promise<void> {
-    const entity = await this.transactionAbstractRepository.findOneManual(id, userId);
-    if (!entity) throw new NotFoundException(`Transaction with id: ${id} not found`);
-
-    if (entity.kind === TransactionKindEnum.Transfer) {
-      throw new ConflictException(
-        'Transfer transactions cannot be deleted here; they are managed as a pair',
-      );
-    }
-
-    const account = await this.accountService.findOne(userId, entity.accountId);
-
-    const amount = this.currencyRegistry.money(entity.amount, account.currencyCode);
-    const delta = signedAmount(entity.kind, amount);
-
-    const deleted = await this.unitOfWork.deleteManual(id, account.id, delta);
-    if (!deleted) throw new NotFoundException(`Transaction with id: ${id} is not found`);
+    return this.unitOfWork.deleteManual(userId, id);
   }
 
   async createManualTransfer(

@@ -9,6 +9,7 @@ import { createUser, type TestUser } from './helpers/create-user';
 import { expectBalanceInvariant } from './helpers/expect-balance-invariant';
 import { buildCreateTransaction } from './fixtures/transaction.fixture';
 import {
+  SourceTransactionEnum,
   TransactionEntity,
   TransactionKindEnum,
 } from '../src/modules/transaction/transaction.entity';
@@ -301,6 +302,144 @@ describe('Transactions e2e', () => {
         .set('Authorization', `Bearer ${owner.accessToken}`)
         .expect(404);
       await expectBalance('0');
+    });
+  });
+
+  // These rules run inside the unit of work under a row lock, so they are tested here, against
+  // the real DB, instead of in TransactionService unit tests (where the unit of work is a mock).
+  describe('update and delete rules', () => {
+    const put = (user: TestUser, id: string, body: Record<string, unknown>) =>
+      request(app.getHttpServer())
+        .put(`/api/transactions/manual/${id}`)
+        .set('Authorization', `Bearer ${user.accessToken}`)
+        .send(body);
+
+    const del = (user: TestUser, id: string) =>
+      request(app.getHttpServer())
+        .delete(`/api/transactions/${id}`)
+        .set('Authorization', `Bearer ${user.accessToken}`);
+
+    const expectBalanceOf = async (accountId: string, expected: string): Promise<void> => {
+      expect(await getBalance(owner, accountId)).toBe(expected);
+      await expectBalanceInvariant(app.get(DataSource), accountId);
+    };
+
+    // A fresh account per row: the balance after the update is just the new signed amount,
+    // which shows the delta (new effect − old effect) was applied correctly.
+    it.each([
+      [TransactionKindEnum.Expense, '100', TransactionKindEnum.Income, '100', '100'],
+      [TransactionKindEnum.Income, '100', TransactionKindEnum.Expense, '100', '-100'],
+      [TransactionKindEnum.Expense, '100', TransactionKindEnum.Expense, '150', '-150'],
+      [TransactionKindEnum.Income, '100', TransactionKindEnum.Income, '150', '150'],
+      [TransactionKindEnum.Expense, '100', TransactionKindEnum.Expense, '100', '-100'], // delta 0
+      [TransactionKindEnum.Expense, '0.2', TransactionKindEnum.Income, '0.5', '0.5'],
+    ])(
+      'update %s %s → %s %s leaves balance %s',
+      async (oldKind, oldAmount, newKind, newAmount, expected) => {
+        const accountId = await createAccount(owner);
+        const id = await createTransaction(
+          owner,
+          buildCreateTransaction(accountId, { kind: oldKind, amount: oldAmount }),
+        );
+
+        await put(owner, id, {
+          operationDate: '2026-11-01T11:00:00Z',
+          kind: newKind,
+          amount: newAmount,
+        }).expect(200);
+
+        await expectBalanceOf(accountId, expected);
+      },
+    );
+
+    it.each([
+      [TransactionKindEnum.Expense, '-100'],
+      [TransactionKindEnum.Income, '100'],
+    ])('delete of an %s reverts its effect on the balance', async (kind, before) => {
+      const accountId = await createAccount(owner);
+      const id = await createTransaction(
+        owner,
+        buildCreateTransaction(accountId, { kind, amount: '100' }),
+      );
+      await expectBalanceOf(accountId, before);
+
+      await del(owner, id).expect(204);
+
+      await expectBalanceOf(accountId, '0');
+    });
+
+    it('synced transaction → 404 on update and delete, row untouched', async () => {
+      const accountId = await createAccount(owner);
+      // Inserted directly: there is no API to create a synced row yet (Block 3).
+      // The balance is not updated here, so don't check the invariant on this account.
+      const synced = await app
+        .get(DataSource)
+        .getRepository(TransactionEntity)
+        .save({
+          accountId,
+          amount: '10',
+          kind: TransactionKindEnum.Expense,
+          source: SourceTransactionEnum.Mono,
+          externalId: `fake-${randomUUID()}`,
+          operationDate: new Date('2026-11-01T10:00:00Z'),
+        });
+
+      await put(owner, synced.id, {
+        operationDate: '2026-11-01T11:00:00Z',
+        kind: TransactionKindEnum.Expense,
+        amount: '999',
+      }).expect(404);
+      await del(owner, synced.id).expect(404);
+
+      const rs = await request(app.getHttpServer())
+        .get(`/api/transactions/${synced.id}`)
+        .set('Authorization', `Bearer ${owner.accessToken}`)
+        .expect(200);
+      expect(rs.body.amount).toBe('10');
+    });
+
+    it('transfer rows → 409 on update and delete, balances unchanged', async () => {
+      const fromId = await createAccount(owner);
+      const toId = await createAccount(owner);
+      await request(app.getHttpServer())
+        .post('/api/transactions/transfers')
+        .set('Authorization', `Bearer ${owner.accessToken}`)
+        .send({
+          fromAccountId: fromId,
+          toAccountId: toId,
+          amount: '25',
+          operationDate: '2026-11-01T10:00:00Z',
+        })
+        .expect(201);
+      const { ids } = await list(owner, { accountId: fromId });
+      const [transferRowId] = ids;
+      if (!transferRowId) throw new Error('transfer row not found');
+
+      await put(owner, transferRowId, {
+        operationDate: '2026-11-01T11:00:00Z',
+        kind: TransactionKindEnum.Expense,
+        amount: '1',
+      }).expect(409);
+      await del(owner, transferRowId).expect(409);
+
+      expect(await getBalance(owner, fromId)).toBe('-25');
+      expect(await getBalance(owner, toId)).toBe('25');
+    });
+
+    it('transaction on an archived account → 404 on update and delete', async () => {
+      const accountId = await createAccount(owner);
+      const id = await createTransaction(owner, buildCreateTransaction(accountId));
+      await request(app.getHttpServer())
+        .delete(`/api/accounts/${accountId}`)
+        .set('Authorization', `Bearer ${owner.accessToken}`)
+        .expect(204);
+
+      await put(owner, id, {
+        operationDate: '2026-11-01T11:00:00Z',
+        kind: TransactionKindEnum.Income,
+        amount: '1',
+      }).expect(404);
+      await del(owner, id).expect(404);
     });
   });
 });

@@ -17,11 +17,11 @@ Guidance for Claude (Claude Code or chat) working in this repository.
 
 This is a learning project. Whether you write code depends on the zone:
 
-| Zone         | Topics                                                                                                                                                                         | What you do                                                                                                                                                                                                                    |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Learning** | DB transactions and locking, RabbitMQ (ack/retry/DLQ), transactional outbox, auth tokens and refresh rotation, Redis caching and invalidation, Kubernetes manifests, Terraform | **Do not write the implementation unless I explicitly say "write it".** Explain concepts, ask guiding questions, point to official docs, review code I wrote. When I'm stuck, give the next small step, not the whole solution |
-| **Known**    | CRUD controllers, DTOs, entities, Vue components                                                                                                                               | You may generate code. Keep diffs small; I review every line                                                                                                                                                                   |
-| **Chores**   | Seed data, test fixtures, renames, boilerplate config                                                                                                                          | Do it fully                                                                                                                                                                                                                    |
+| Zone         | Topics                                                                                                                                                                                                                                                                                   | What you do                                                                                                                                                                                                                    |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Learning** | DB transactions and locking, RabbitMQ (ack/retry/DLQ), transactional outbox, auth tokens and refresh rotation, Redis caching and invalidation, Kubernetes manifests, Terraform, **everything MCP** (protocol, transports, tools and their schemas, PATs, OAuth 2.1 authorization server) | **Do not write the implementation unless I explicitly say "write it".** Explain concepts, ask guiding questions, point to official docs, review code I wrote. When I'm stuck, give the next small step, not the whole solution |
+| **Known**    | CRUD controllers, DTOs, entities, Vue components                                                                                                                                                                                                                                         | You may generate code. Keep diffs small; I review every line                                                                                                                                                                   |
+| **Chores**   | Seed data, test fixtures, renames, boilerplate config                                                                                                                                                                                                                                    | Do it fully                                                                                                                                                                                                                    |
 
 When unsure which zone a task is in, ask.
 
@@ -33,9 +33,9 @@ In every answer:
 
 ## Stack
 
-NestJS + TypeScript (strict) · TypeORM · PostgreSQL · Redis · RabbitMQ · Jest + Testcontainers · Swagger · Vue 3 (minimal, later) · Docker · k3d / k3s · Terraform · GitHub Actions
+NestJS + TypeScript (strict) · TypeORM · PostgreSQL · Redis · RabbitMQ · MCP (`@modelcontextprotocol/sdk`) · Jest + Testcontainers · Swagger · Vue 3 (minimal, later) · Docker · k3d / k3s · Terraform · GitHub Actions
 
-Architecture: **modular monolith** + a **worker** process from the same codebase (second entrypoint, consumes RabbitMQ). No microservices.
+Architecture: **modular monolith** + a **worker** process from the same codebase (second entrypoint, consumes RabbitMQ) + an **MCP server** (third entrypoint, calls domain services directly). No microservices.
 
 ## Commands
 
@@ -93,6 +93,18 @@ Swagger: `http://localhost:3000/docs` (disabled in production).
 - Accounts and categories are **archived**, not deleted.
 - Only manual transactions can be deleted.
 
+**MCP (Block 2)**
+
+- The MCP server is a third entrypoint; tools call domain services, never controllers or the HTTP API.
+- The user comes **only** from the token: a personal access token (PAT) on stdio, an OAuth 2.1 access token on Streamable HTTP. Never a `userId` (or any owner field) in tool input.
+- Another user's resource → "not found", same as 404 in the API.
+- Tools are **read-only** until an ADR allows writes. Future write tools obey every rule above (synced amount/date read-only, one DB transaction, etc.).
+- Tool inputs use the same validation rules as the HTTP DTOs (date offsets, half-open ranges, page limits); never a weaker copy.
+- Amounts are returned as strings + currency; the server does the sums, not the model.
+- **Only fake data** flows through MCP until an ADR says otherwise: tool results are sent to the model provider.
+- PATs, OAuth codes and tokens are stored hashed and never logged. Remote access tokens are checked for audience (issued for this MCP server); no token passthrough.
+- stdio: stdout is reserved for protocol messages; logs go to stderr.
+
 **API**
 
 - One DTO per operation (create / update / list query), never the entity as a DTO.
@@ -103,7 +115,7 @@ Swagger: `http://localhost:3000/docs` (disabled in production).
 - Ranges are half-open: `>= from AND < to`. Never `BETWEEN` or `<= 23:59:59`.
 - Filter and sort transactions on `operation_date` (when the money moved), not `created_at` (when the row was saved; a backfill inserts a year of history in one day).
 - Manual transactions are created with a full moment including an offset, not a bare date.
-- No hard-coded zone (`Europe/Kyiv`, `+02:00`) in server code. Server-side grouping by day or month (reports, Block 6) uses the user's IANA time zone (`users.time_zone`, planned) with `AT TIME ZONE`, because an offset can't express daylight saving time.
+- No hard-coded zone (`Europe/Kyiv`, `+02:00`) in server code. Server-side grouping by day or month (reports, Block 7) uses the user's IANA time zone (`users.time_zone`, planned) with `AT TIME ZONE`, because an offset can't express daylight saving time.
 
 ## Database
 
