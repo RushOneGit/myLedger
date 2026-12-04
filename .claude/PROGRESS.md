@@ -81,29 +81,31 @@ Depends on: Block 1 seed script with fake demo data.
 
 ### Theory first
 
-- [ ] Read the MCP spec (modelcontextprotocol.io): lifecycle (initialize → capabilities → operation → shutdown), JSON-RPC 2.0 messages, tools vs resources vs prompts, stdio vs Streamable HTTP. Write a note in my own words in the ADR
-- [ ] Read the MCP authorization spec: the MCP server is an OAuth 2.1 **resource server**; protected resource metadata (RFC 9728), authorization server metadata (RFC 8414), dynamic client registration (RFC 7591), PKCE, the `resource` parameter (RFC 8707), token audience checks
+- [x] Read the MCP spec (modelcontextprotocol.io): lifecycle (initialize → capabilities → operation → shutdown), JSON-RPC 2.0 messages, tools vs resources vs prompts, stdio vs Streamable HTTP. Write a note in my own words in the ADR
+- [x] Read the MCP authorization spec: the MCP server is an OAuth 2.1 **resource server**; protected resource metadata (RFC 9728), authorization server metadata (RFC 8414), dynamic client registration (RFC 7591), PKCE, the `resource` parameter (RFC 8707), token audience checks
 
 ### Phase A — local, stdio
 
-- [ ] Third entrypoint `mcp` from the same codebase (next to `api` and `worker`), official TypeScript SDK `@modelcontextprotocol/sdk`. It calls domain services and repositories, never controllers or HTTP
-- [ ] stdio rule: stdout carries only protocol messages; logs go to stderr
-- [ ] Personal access token (PAT): CLI command creates it for a user, the token is shown once, only a hash is stored; revocable; `last_used_at`
-- [ ] The MCP process reads the PAT from env (MCP client config), resolves it to a user at startup and refuses to start on an invalid or revoked token. The token is never logged
-- [ ] Tools (read-only):
+- [x] Third entrypoint `mcp` from the same codebase (next to `api` and `worker`), official TypeScript SDK `@modelcontextprotocol/sdk`. It calls domain services and repositories, never controllers or HTTP
+- [x] stdio rule: stdout carries only protocol messages; logs go to stderr
+- [x] Personal access token (PAT): CLI command creates it for a user, the token is shown once, only a hash is stored; revocable; `last_used_at`
+- [x] The MCP process reads the PAT from env (MCP client config), resolves it to a user at startup and refuses to start on an invalid or revoked token. The token is never logged
+- [x] Tools (read-only):
   - `list_accounts`: balance as a string + currency; archived accounts excluded by default
-  - `list_transactions`: filter by account, `from` / `to` as ISO-8601 moments **with offset**, half-open `[from, to)`, on `occurred_at`; pagination with a max page size
+  - `list_transactions`: filter by account, `from` / `to` as ISO-8601 moments **with offset**, half-open `[from, to)`, on `operation_date`; pagination with a max page size
   - `get_account_balance`: one account's balance, computed by the server
-- [ ] Tool input schemas reuse the same validation rules as the HTTP list DTOs (no second, weaker set of rules)
-- [ ] No `userId` in any tool input; another user's account → "not found", same as 404 in the API
-- [ ] Tool errors: validation problems are returned as tool errors the model can read and fix (e.g. "date needs an offset"), not as protocol crashes
-- [ ] Tool names, descriptions and schemas are written as API design: the model reads them to decide what to call
-- [ ] Register with Claude Code (`claude mcp add`), ask about the seed data; inspect traffic with the MCP Inspector
-- [ ] Tests: tools against a real DB (Testcontainers) through an in-memory MCP client; user A's PAT never sees user B's data; a bare date is rejected; archived account excluded
+- [x] Tool input schemas reuse the same validation rules as the HTTP list DTOs (no second, weaker set of rules)
+- [x] No `userId` in any tool input; another user's account → "not found", same as 404 in the API
+- [x] Tool errors: validation problems are returned as tool errors the model can read and fix (e.g. "date needs an offset"), not as protocol crashes
+- [+-] Tool names, descriptions and schemas are written as API design: the model reads them to decide what to call
+- [+-] Register with Claude Code (`claude mcp add`), ask about the seed data; inspect traffic with the MCP Inspector
+- [-] Tests: tools against a real DB (Testcontainers) through an in-memory MCP client; user A's PAT never sees user B's data; a bare date is rejected; archived account excluded
 
 ### Phase B — remote, Streamable HTTP + own OAuth 2.1 authorization server
 
-- [ ] Streamable HTTP transport for the MCP server (single endpoint, e.g. `/mcp`); decide: stateless vs session (`Mcp-Session-Id`)
+- [ ] Streamable HTTP transport for the MCP server (single endpoint, e.g. `/mcp`), **stateless**: no `Mcp-Session-Id`; a new server + transport per request, user resolved from the access token on every request
+  - Why: read-only, single-round-trip tools need no sampling, elicitation or stream resumption; stateless scales across replicas (k3s) without sticky sessions or a shared session store
+  - Revisit when write tools need user confirmation through elicitation (which needs sessions)
 - [ ] Minimal OAuth 2.1 authorization server in NestJS: authorization server metadata, dynamic client registration, `/authorize` (login + consent) with authorization code + PKCE (S256 only), `/token` (code exchange, refresh with rotation), redirect URI exact match
 - [ ] MCP server as a resource server: protected resource metadata endpoint; `401` with `WWW-Authenticate` pointing to it; validate signature, expiry, issuer and **audience** (token issued for this MCP server only, no token passthrough)
 - [ ] Scopes: at least `ledger:read`; write scopes do not exist yet

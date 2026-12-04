@@ -69,7 +69,7 @@ Only CASH accounts are created via API; MONO / BINANCE come from sync and import
 | id                                      |                                                                                                                                                             |
 | account                                 | many-to-one, required                                                                                                                                       |
 | amount                                  | `numeric` string, signed or per the ADR; in the **account's** currency                                                                                      |
-| occurred_at                             | `timestamptz`; when the money moved (Mono: Unix seconds; cash: a moment with an offset sent by the client). Date filters and default sorting use this field |
+| operation_date                          | `timestamptz`; when the money moved (Mono: Unix seconds; cash: a moment with an offset sent by the client). Date filters and default sorting use this field |
 | created_at                              | when the row was saved                                                                                                                                      |
 | description                             | the bank's text, saved as is                                                                                                                                |
 | category                                | nullable                                                                                                                                                    |

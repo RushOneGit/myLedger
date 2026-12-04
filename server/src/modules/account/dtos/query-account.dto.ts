@@ -2,9 +2,10 @@ import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Max, Min } from '
 import { AccountTypeEnum } from '../account.entity';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
+import { DEFAULT_LIMIT, DEFAULT_PAGE, MAX_LIMIT } from '../../../common/validation/pagination';
 
 const SORTED_ITEMS = ['createdAt', 'name'];
-const SORTED_LIST = SORTED_ITEMS.flatMap((item) => [`${item}:ASC`, `${item}:DESC`]);
+export const SORTED_LIST = SORTED_ITEMS.flatMap((item) => [`${item}:ASC`, `${item}:DESC`]);
 
 export class QueryAccountDto {
   @ApiPropertyOptional()
@@ -29,16 +30,16 @@ export class QueryAccountDto {
   @IsOptional()
   sort?: string[];
 
-  @ApiPropertyOptional({ type: Number, default: 1 })
+  @ApiPropertyOptional({ type: Number, default: DEFAULT_PAGE })
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  page: number = 1;
+  page: number = DEFAULT_PAGE;
 
-  @ApiPropertyOptional({ type: Number, default: 10 })
+  @ApiPropertyOptional({ type: Number, default: DEFAULT_LIMIT })
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(100)
-  limit: number = 10;
+  @Max(MAX_LIMIT)
+  limit: number = DEFAULT_LIMIT;
 }

@@ -15,6 +15,7 @@ import { TransactionModule } from './modules/transaction/transaction.module';
 import { CurrencyModule } from './modules/currency/currency.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { PersonalAccessTokenModule } from './modules/personal-access-token/personal-access-token.module';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
     CategoryModule,
     TransactionModule,
     CurrencyModule,
+    PersonalAccessTokenModule,
   ],
   providers: [
     {

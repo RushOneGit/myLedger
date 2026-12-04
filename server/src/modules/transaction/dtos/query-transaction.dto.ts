@@ -4,10 +4,10 @@ import { Transform, Type } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIsoMoment } from '../../../common/decorators/is-iso-moment.decorator';
 import { IsPositiveAmount } from '../../../common/decorators/is-positive-amount.decorator';
+import { DEFAULT_LIMIT, DEFAULT_PAGE, MAX_LIMIT } from '../../../common/validation/pagination';
 
 const SORT_ITEMS = ['createdAt', 'kind', 'operationDate', 'id'];
-const SORTED_LIST = SORT_ITEMS.flatMap((item) => [`${item}:ASC`, `${item}:DESC`]);
-
+export const SORTED_LIST = SORT_ITEMS.flatMap((item) => [`${item}:ASC`, `${item}:DESC`]);
 export class QueryTransactionDto {
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
@@ -60,12 +60,12 @@ export class QueryTransactionDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  page: number = 1;
+  page: number = DEFAULT_PAGE;
 
   @ApiPropertyOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(100)
-  limit: number = 10;
+  @Max(MAX_LIMIT)
+  limit: number = DEFAULT_LIMIT;
 }

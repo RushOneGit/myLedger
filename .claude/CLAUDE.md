@@ -33,7 +33,7 @@ In every answer:
 
 ## Stack
 
-NestJS + TypeScript (strict) · TypeORM · PostgreSQL · Redis · RabbitMQ · MCP (`@modelcontextprotocol/sdk`) · Jest + Testcontainers · Swagger · Vue 3 (minimal, later) · Docker · k3d / k3s · Terraform · GitHub Actions
+NestJS + TypeScript (strict) · TypeORM · PostgreSQL · Redis · RabbitMQ · MCP (`@modelcontextprotocol/server`, SDK v2) · Jest + Testcontainers · Swagger · Vue 3 (minimal, later) · Docker · k3d / k3s · Terraform · GitHub Actions
 
 Architecture: **modular monolith** + a **worker** process from the same codebase (second entrypoint, consumes RabbitMQ) + an **MCP server** (third entrypoint, calls domain services directly). No microservices.
 
@@ -135,3 +135,12 @@ Swagger: `http://localhost:3000/docs` (disabled in production).
 - Commits: conventional style with the reason, e.g. `feat(accounts): archive instead of delete (ADR-0007)`.
 - Each block ends with an ADR in `docs/decisions/`.
 - New ideas mid-block go to `BACKLOG.md`, not into code.
+
+## Grammar
+
+I'm practising English. At the end of every answer, add a short **Grammar** section that checks my prompt:
+
+- Point out grammar errors and unnatural (non-colloquial) phrasing.
+- For each one, show what I wrote → how a native speaker would say it, with a one-line reason.
+- Finish with the whole prompt rewritten naturally.
+- If the prompt has no errors, say so in one line.

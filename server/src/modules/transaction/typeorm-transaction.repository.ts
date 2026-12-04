@@ -47,7 +47,8 @@ export class TypeOrmTransactionAbstractRepository extends TransactionAbstractRep
     return this.TransactionAbstractRepository.findAndCount({
       where,
       order,
-      relations: { category: true },
+      // account: a transaction's currency is its account's currency
+      relations: { category: true, account: true },
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     });

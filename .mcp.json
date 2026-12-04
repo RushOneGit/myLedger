@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "myledger": {
+      "command": "node",
+      "args": ["server/dist/mcp.js"],
+      "env": {
+        "MYLEDGER_PAT": "${MYLEDGER_PAT}"
+      }
+    }
+  }
+}
