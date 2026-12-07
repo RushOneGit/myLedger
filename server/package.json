@@ -11,6 +11,7 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
+    "start:mcp:http": "nest start --watch --entryFile mcp-http",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -29,6 +30,7 @@
     "seed": "ts-node src/database/seeds/demo.seed.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
     "@nestjs/common": "^12.0.1",
     "@nestjs/config": "^12.0.1",

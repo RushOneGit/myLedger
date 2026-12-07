@@ -18,5 +18,8 @@ One file per decision: `NNNN-short-title.md`, based on [`0000-template.md`](0000
 | 0008 | Optimistic vs pessimistic locking for balance updates                                                                                                                                         | 1     | ⬜ to decide |
 | 0009 | Offset pagination for MVP                                                                                                                                                                     | 1     | ⬜ to write  |
 | 0010 | Time: `timestamptz` (UTC); date filters take moments with an offset from the client, half-open; no server-side default zone; user IANA zone for reports (replaces "Kyiv-time day boundaries") | 1     | ⬜ to write  |
+| 0011 | MCP as a third entrypoint: SDK v2 `@modelcontextprotocol/server`, `serveStdio` + stateless `createMcpHandler`, spec revision served, read-only tools                                          | 2     | ⬜ to write  |
+| 0012 | MCP auth: PAT on stdio; Microsoft Entra ID as the authorization server for remote (not my own AS), pre-registered client, audience via scope, no token passthrough                            | 2     | ⬜ to write  |
+| 0013 | Only fake data through MCP (tool results reach the model provider)                                                                                                                            | 2     | ⬜ to write  |
 
 Add new rows as decisions come up. Superseded ADRs stay in the folder; only their status changes.

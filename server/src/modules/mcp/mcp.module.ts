@@ -12,6 +12,7 @@ import { ConfigModule } from '@nestjs/config';
 import { PersonalAccessTokenModule } from '../personal-access-token/personal-access-token.module';
 import { McpLoggerService } from './mcp-logger.service';
 import path from 'node:path';
+import { McpController } from './mcp.controller';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import path from 'node:path';
     CurrencyModule,
     PersonalAccessTokenModule,
   ],
+  controllers: [McpController],
   providers: [McpLoggerService],
   exports: [McpLoggerService],
 })

@@ -21,7 +21,7 @@ The main goal is **learning**, not the product. I want to understand, by buildin
 - Caching with Redis and cache invalidation
 - Authentication with access and refresh tokens
 - Testing: unit, integration (Testcontainers), e2e
-- MCP (Model Context Protocol): exposing my own system to AI clients — tools, stdio and Streamable HTTP transports, OAuth 2.1 (my own authorization server)
+- MCP (Model Context Protocol): exposing my own system to AI clients — tools, stdio and Streamable HTTP transports (SDK v2), OAuth 2.1 from the resource-server side (Microsoft Entra ID as the authorization server)
 - Docker, Kubernetes, CI/CD, infrastructure as code
 
 The product is useful to me, which keeps me motivated. But when "faster" and "understood" conflict, **understood wins**.
@@ -44,7 +44,7 @@ The product is useful to me, which keeps me motivated. But when "faster" and "un
 ## MVP scope
 
 1. Accounts (Mono, Binance, cash) and manual cash transactions
-2. MCP server: Claude can query my ledger (read-only), locally over stdio and remotely with OAuth 2.1
+2. MCP server: Claude can query my ledger (read-only), locally over stdio and remotely with OAuth 2.1 (sign-in through Microsoft Entra ID)
 3. Monobank sync (backfill + webhook)
 4. Binance Excel/CSV import
 5. Automatic categorization (user rules, MCC) with manual override
@@ -74,7 +74,8 @@ Vue SPA ──HTTP──► NestJS API ─────────────�
                         categorization, report export)
 
 Claude (MCP client) ──stdio / HTTP + OAuth 2.1──► MCP server ──► domain services ──► PostgreSQL
-                                                  (read-only tools)
+        │                                         (read-only tools)
+        └──sign-in (PKCE)──► Microsoft Entra ID ──JWKS──► MCP server verifies tokens
 ```
 
 - **Modular monolith**: one codebase, modules per domain area
@@ -85,14 +86,14 @@ Claude (MCP client) ──stdio / HTTP + OAuth 2.1──► MCP server ──►
 
 ## Stack
 
-| Layer    | Choice                                                                       |
-| -------- | ---------------------------------------------------------------------------- |
-| Backend  | NestJS, TypeScript (strict), TypeORM                                         |
-| Data     | PostgreSQL (prod: Neon free), Redis                                          |
-| Queue    | RabbitMQ                                                                     |
-| AI       | MCP server (`@modelcontextprotocol/sdk`), own OAuth 2.1 authorization server |
-| Frontend | Vue 3, minimal                                                               |
-| Infra    | Docker, k3d locally, k3s on Oracle Always Free, Terraform, GitHub Actions    |
+| Layer    | Choice                                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------------------------- |
+| Backend  | NestJS, TypeScript (strict), TypeORM                                                                          |
+| Data     | PostgreSQL (prod: Neon free), Redis                                                                           |
+| Queue    | RabbitMQ                                                                                                      |
+| AI       | MCP server (`@modelcontextprotocol/server`, SDK v2); Microsoft Entra ID as the OAuth 2.1 authorization server |
+| Frontend | Vue 3, minimal                                                                                                |
+| Infra    | Docker, k3d locally, k3s on Oracle Always Free, Terraform, GitHub Actions                                     |
 
 ## Success criteria
 

@@ -73,7 +73,7 @@ ADR: money storage; optimistic vs pessimistic locking; authentication approach �
 
 ## Block 2 — MCP server ⬜
 
-Goal: Claude Code can query my ledger (fake seed data) through my own MCP server: first locally over stdio, then remotely over Streamable HTTP with OAuth 2.1. Read-only.
+Goal: Claude Code can query my ledger (fake seed data) through my own MCP server: first locally over stdio, then remotely over Streamable HTTP with OAuth 2.1 (Microsoft Entra ID as the authorization server, my MCP server as the resource server). Read-only.
 
 Zone: **Learning**. Claude explains and reviews, I write the code.
 
@@ -83,10 +83,11 @@ Depends on: Block 1 seed script with fake demo data.
 
 - [x] Read the MCP spec (modelcontextprotocol.io): lifecycle (initialize → capabilities → operation → shutdown), JSON-RPC 2.0 messages, tools vs resources vs prompts, stdio vs Streamable HTTP. Write a note in my own words in the ADR
 - [x] Read the MCP authorization spec: the MCP server is an OAuth 2.1 **resource server**; protected resource metadata (RFC 9728), authorization server metadata (RFC 8414), dynamic client registration (RFC 7591), PKCE, the `resource` parameter (RFC 8707), token audience checks
+- [ ] Read the MCP spec **2026-07-28** changelog (what changed since the 2025 revisions: sessions, transports) and the SDK v2 docs (ts.sdk.modelcontextprotocol.io/v2): "Serving over HTTP", "sessions-state-scaling", "legacy-clients"
 
 ### Phase A — local, stdio
 
-- [x] Third entrypoint `mcp` from the same codebase (next to `api` and `worker`), official TypeScript SDK `@modelcontextprotocol/sdk`. It calls domain services and repositories, never controllers or HTTP
+- [x] Third entrypoint `mcp` from the same codebase (next to `api` and `worker`), official TypeScript SDK v2 (`@modelcontextprotocol/server`). It calls domain services and repositories, never controllers or HTTP
 - [x] stdio rule: stdout carries only protocol messages; logs go to stderr
 - [x] Personal access token (PAT): CLI command creates it for a user, the token is shown once, only a hash is stored; revocable; `last_used_at`
 - [x] The MCP process reads the PAT from env (MCP client config), resolves it to a user at startup and refuses to start on an invalid or revoked token. The token is never logged
@@ -100,23 +101,32 @@ Depends on: Block 1 seed script with fake demo data.
 - [+-] Tool names, descriptions and schemas are written as API design: the model reads them to decide what to call
 - [+-] Register with Claude Code (`claude mcp add`), ask about the seed data; inspect traffic with the MCP Inspector
 - [-] Tests: tools against a real DB (Testcontainers) through an in-memory MCP client; user A's PAT never sees user B's data; a bare date is rejected; archived account excluded
+- [ ] stdio entrypoint on SDK v2's `serveStdio(() => createMCPServer(...))`, so it can serve spec 2026-07-28 (`server.connect(new StdioServerTransport())` serves 2025-era clients only)
 
-### Phase B — remote, Streamable HTTP + own OAuth 2.1 authorization server
+### Phase B — remote, Streamable HTTP + Microsoft Entra ID as the authorization server
 
-- [ ] Streamable HTTP transport for the MCP server (single endpoint, e.g. `/mcp`), **stateless**: no `Mcp-Session-Id`; a new server + transport per request, user resolved from the access token on every request
-  - Why: read-only, single-round-trip tools need no sampling, elicitation or stream resumption; stateless scales across replicas (k3s) without sticky sessions or a shared session store
-  - Revisit when write tools need user confirmation through elicitation (which needs sessions)
-- [ ] Minimal OAuth 2.1 authorization server in NestJS: authorization server metadata, dynamic client registration, `/authorize` (login + consent) with authorization code + PKCE (S256 only), `/token` (code exchange, refresh with rotation), redirect URI exact match
-- [ ] MCP server as a resource server: protected resource metadata endpoint; `401` with `WWW-Authenticate` pointing to it; validate signature, expiry, issuer and **audience** (token issued for this MCP server only, no token passthrough)
-- [ ] Scopes: at least `ledger:read`; write scopes do not exist yet
-- [ ] OAuth codes and tokens are stored hashed, short-lived, never logged
+- [ ] Streamable HTTP endpoint (`/mcp`) in the `mcp-http` entrypoint with SDK v2 `createMcpHandler(factory)`. The handler is web-standard (`Request → Response`); mount it in NestJS (Express) with `toNodeHandler(handler)` from `@modelcontextprotocol/node`, or use the `@modelcontextprotocol/express` adapter. The factory (`createMCPServer`) builds a fresh `McpServer` per request from `ctx.authInfo`
+  - The handler **never** reads `Authorization` itself: my code (a Nest guard) validates the Entra token, maps it to a user and passes `authInfo` in the per-request options; the factory reads it from `ctx.authInfo`
+  - Not this: `server.connect(new StdioServerTransport())` inside a controller (stdio transport in an HTTP process), or one shared `McpServer` for all requests
+  - Why: stateless by default in SDK v2; read-only, single-round-trip tools need no state between requests; scales across replicas (k3s) without sticky routing or a shared store
+  - Protocol: serve spec 2026-07-28; decide whether 2025-era clients are still served (`legacy: 'stateless'` or `'reject'`) after reading the changelog
+  - Revisit when write tools need user confirmation: check how 2026-07-28 handles elicitation (SDK v2 `inputRequired`) before adding any state
+- [ ] The `mcp-http` app serves only `/mcp`: split domain modules (services) from HTTP modules (controllers), so `McpModule` doesn't register the API's controllers. Before the tunnel task
+- [ ] Entra ID setup (single tenant, mine): one app registration for the MCP server (the API/resource): Application ID URI `api://<client-id>`, exposed scope `ledger.read`, manifest `requestedAccessTokenVersion: 2` (v2 tokens: `iss = https://login.microsoftonline.com/<tenant-id>/v2.0`, `aud = <client-id>`). A second app registration (public client, PKCE, redirect `http://localhost:<port>/callback`) for Claude Code. IDs in env, validated by `ConfigModule`; no client secret on the server
+  - Why two apps: Entra has **no dynamic client registration** (RFC 7591), so the MCP client must be pre-registered and given its client ID (check the current `claude mcp add` flags for a pre-registered OAuth client)
+  - Entra v2 ignores the RFC 8707 `resource` parameter; the audience comes from the scope (`api://<client-id>/ledger.read`). Check that Claude Code asks for that scope (`scopes_supported` in the protected resource metadata)
+- [ ] MCP server as a resource server: protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource` with `authorization_servers: ["https://login.microsoftonline.com/<tenant-id>/v2.0"]` and `scopes_supported`; `401` with `WWW-Authenticate: Bearer resource_metadata="..."` pointing to it. Entra publishes OIDC discovery (`/.well-known/openid-configuration`), not RFC 8414 metadata: check the client handles that
+- [ ] Token validation in my code (e.g. `jose` + `createRemoteJWKSet` on Entra's JWKS URL, keys cached): signature, `exp`/`nbf`, `iss` (my tenant only), **`aud`** (this MCP server only, no token passthrough), `scp` contains `ledger.read`; wrong `aud`, `iss` or scope → 401 / 403 `insufficient_scope`
+- [ ] Token → local user: look up by Entra `oid` (+ `tid`), never by `email` / `preferred_username` (they can change). The link is created by a CLI command (no public registration); unknown `oid` → 401
+- [ ] Scopes: only `ledger.read`; write scopes do not exist yet
+- [ ] I store no remote tokens (Entra issues and refreshes them); the bearer token and the `Authorization` header are never logged
 - [ ] Origin header check on the HTTP endpoint (DNS rebinding); bind to localhost in dev
 - [ ] Test locally through a tunnel (public HTTPS URL to my machine) with Claude Code as the client
-- [ ] Tests: full flow code + PKCE → token → tool call; wrong audience → 401; expired token → 401; reused authorization code → rejected; foreign user's data still not visible
+- [ ] Tests (no live Entra: sign test JWTs with a local key pair and point the validator at a local JWKS): valid token → tool call works; wrong audience → 401; wrong issuer/tenant → 401; expired → 401; missing `ledger.read` → 403; unknown `oid` → 401; foreign user's data still not visible. One manual end-to-end run with real Entra and Claude Code
 
-Done when: Claude Code answers "what is my cash balance?" and "show my last 10 transactions" from seed data over stdio; a test proves user A's token can never read user B's data; a bare date like `2026-11-01` is rejected with a readable error; the same questions work over remote HTTP after the OAuth flow.
+Done when: Claude Code answers "what is my cash balance?" and "show my last 10 transactions" from seed data over stdio; a test proves user A's token can never read user B's data; a bare date like `2026-11-01` is rejected with a readable error; the same questions work over remote HTTP after signing in with Entra ID.
 
-ADR: MCP as a third entrypoint and tool design; MCP auth (PAT for stdio, own OAuth 2.1 AS for remote, why not token passthrough); data policy (fake data only until a new ADR) → [ ] written
+ADR: MCP as a third entrypoint and tool design (SDK v2 `@modelcontextprotocol/server`, `serveStdio` / `createMcpHandler`, spec revision served, legacy clients or not); MCP auth (PAT for stdio, Microsoft Entra ID as the AS for remote and why not my own AS, no DCR → pre-registered client, audience via scope, why not token passthrough); data policy (fake data only until a new ADR) → [ ] written
 
 ## Block 3 — Monobank sync, synchronous ⬜
 
@@ -226,7 +236,7 @@ Goal: MyLedger runs on a public HTTPS URL; every merge to `main` deploys automat
 - [ ] Oracle Cloud Always Free: ARM VM, k3s, firewall; prod Postgres on Neon free (`DATABASE_URL` in a Secret)
 - [ ] Terraform for the Oracle resources (VM, network), state not in git
 - [ ] Ingress (Traefik in k3s) + TLS certificate; Mono webhook pointed at the prod URL
-- [ ] Remote MCP server + OAuth authorization server from Block 2 on the prod URL (Deployment, Ingress route, signing key in a Secret)
+- [ ] Remote MCP server from Block 2 on the prod URL (Deployment, Ingress route); protected resource metadata uses the prod URL; Entra tenant/client IDs in a ConfigMap (they are not secrets)
 - [ ] GitHub Actions CD: tests → build → push → `kubectl apply` / rollout; secrets only in GitHub Secrets
 - [ ] Checks: `kubectl delete pod` → recovers; rolling update without failed requests; rollback via `git revert`
 

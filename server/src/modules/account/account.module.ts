@@ -14,6 +14,9 @@ import { AccountAbstractRepository } from './account.abstract.repository';
     AccountService,
     { provide: AccountAbstractRepository, useClass: TypeOrmAccountRepository },
   ],
-  exports: [AccountService],
+  exports: [
+    AccountService,
+    { provide: AccountAbstractRepository, useClass: TypeOrmAccountRepository },
+  ],
 })
 export class AccountModule {}

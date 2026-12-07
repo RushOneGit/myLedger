@@ -24,5 +24,10 @@ import { UnitOfWorkAbstractRepository } from '../../shared/unit-of-work/unit-of-
     { provide: TransactionAbstractRepository, useClass: TypeOrmTransactionAbstractRepository },
     { provide: UnitOfWorkAbstractRepository, useClass: TypeOrmUnitOfWorkAbstractRepository },
   ],
+  exports: [
+    TransactionService,
+    { provide: TransactionAbstractRepository, useClass: TypeOrmTransactionAbstractRepository },
+    { provide: UnitOfWorkAbstractRepository, useClass: TypeOrmUnitOfWorkAbstractRepository },
+  ],
 })
 export class TransactionModule {}

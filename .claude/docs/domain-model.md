@@ -10,7 +10,7 @@ User 1 ──── * Account 1 ──── * Transaction * ──── 0..1 C
                       Transaction 0..1 ── 0..1 Transaction   (transfer pair, Block 6)
 
 User 1 ──── * PersonalAccessToken                            (MCP stdio, Block 2)
-User 1 ──── * OAuth authorization codes / tokens             (MCP remote, Block 2, designed in the ADR)
+User 1 ──── 0..1 Entra ID identity (oid + tid)               (MCP remote, Block 2; tokens live in Entra, not here)
 
 currencies ◄── accounts.currency_code              (required)
 currencies ◄── transactions.original_currency_code (nullable)
@@ -112,27 +112,36 @@ Reference data, created by a seed migration.
 
 Created by a CLI command. Used by the MCP server over stdio: resolved to a user at startup.
 
-### OAuth 2.1 entities _(planned, Block 2 Phase B)_
+### Entra ID identity link _(planned, Block 2 Phase B)_
 
-Registered clients (dynamic client registration, exact redirect URIs), authorization codes (short-lived, single use, PKCE challenge), access and refresh tokens (hashed, audience = the MCP server, refresh rotation). The exact model is decided in the Block 2 ADR.
+Microsoft Entra ID is the authorization server: it registers clients, issues and refreshes tokens. MyLedger stores **no** OAuth clients, codes or tokens. It only links a local user to an Entra identity:
+
+| Field      | Notes                                                                        |
+| ---------- | ---------------------------------------------------------------------------- |
+| user       | one-to-one, required                                                         |
+| entra_tid  | tenant id (`tid` claim); must equal the configured tenant                    |
+| entra_oid  | object id (`oid` claim), stable per user and tenant; unique with `entra_tid` |
+| created_at | `timestamptz`                                                                |
+
+Created by a CLI command (no public registration). Never matched by `email` / `preferred_username`: they can change. Columns on `users` or a separate table: decide in the Block 2 ADR.
 
 ## Invariants
 
-| Rule                                                        | Enforced by                                                                                                       |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| No floating point for money anywhere                        | `numeric` columns, `Money`                                                                                        |
-| Amount has no more decimals than the currency allows        | `Money` (+ optional CHECK ≤ 18)                                                                                   |
-| Transaction currency = account currency                     | Model: no currency column on transactions                                                                         |
-| No duplicate from one source                                | DB unique `(source, external_id)`                                                                                 |
-| Balance changes only together with a transaction            | One DB transaction                                                                                                |
-| Concurrent balance updates don't get lost                   | Optimistic locking on `Account`                                                                                   |
-| Synced amount and date are read-only                        | Service rule + explicit API error                                                                                 |
-| A transaction's category is a system one or the same user's | Domain logic                                                                                                      |
-| Every query filters by the current user                     | Services; user id only from auth context                                                                          |
-| MCP tools act only for the token's user                     | PAT / OAuth token resolved to a user by the server; no user field in tool input                                   |
-| MCP is read-only                                            | Only read tools are registered; writes need an ADR                                                                |
-| All timestamps are moments in UTC                           | `timestamptz` columns                                                                                             |
-| The server never guesses a time zone                        | Filters take ISO-8601 moments with an offset, half-open `[from, to)`; reports use the user's IANA zone (ADR-0010) |
+| Rule                                                        | Enforced by                                                                                                                       |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| No floating point for money anywhere                        | `numeric` columns, `Money`                                                                                                        |
+| Amount has no more decimals than the currency allows        | `Money` (+ optional CHECK ≤ 18)                                                                                                   |
+| Transaction currency = account currency                     | Model: no currency column on transactions                                                                                         |
+| No duplicate from one source                                | DB unique `(source, external_id)`                                                                                                 |
+| Balance changes only together with a transaction            | One DB transaction                                                                                                                |
+| Concurrent balance updates don't get lost                   | Optimistic locking on `Account`                                                                                                   |
+| Synced amount and date are read-only                        | Service rule + explicit API error                                                                                                 |
+| A transaction's category is a system one or the same user's | Domain logic                                                                                                                      |
+| Every query filters by the current user                     | Services; user id only from auth context                                                                                          |
+| MCP tools act only for the token's user                     | PAT (stdio) or Entra access token (`aud`, `iss`, `scp` checked; `oid` → user) resolved by the server; no user field in tool input |
+| MCP is read-only                                            | Only read tools are registered; writes need an ADR                                                                                |
+| All timestamps are moments in UTC                           | `timestamptz` columns                                                                                                             |
+| The server never guesses a time zone                        | Filters take ISO-8601 moments with an offset, half-open `[from, to)`; reports use the user's IANA zone (ADR-0010)                 |
 
 ## Data flow
 

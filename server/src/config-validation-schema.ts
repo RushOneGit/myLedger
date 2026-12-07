@@ -18,4 +18,5 @@ export const configValidationSchema = JOI.object({
   RABBITMQ_PASSWORD: JOI.string().required(),
   AUTH_SECRET: JOI.string().required(),
   AUTH_REFRESH_SECRET: JOI.string().required(),
+  MCP_PORT: JOI.number().port(),
 });
