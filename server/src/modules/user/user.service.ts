@@ -54,4 +54,8 @@ export class UserService {
 
     await this.userRepository.updateRefreshToken(id, refreshToken);
   }
+
+  async findByEntraIdentity(oid: string, tid: string): Promise<UserEntity | null> {
+    return this.userRepository.findByEntraIdentity(oid, tid);
+  }
 }

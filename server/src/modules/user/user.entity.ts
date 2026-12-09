@@ -12,6 +12,7 @@ import { CategoryEntity } from '../category/category.entity';
 
 @Entity('users')
 @Unique('UQ_email_user', ['email'])
+@Unique('UQ_user_entra_identity', ['entraOid', 'entraTid'])
 export class UserEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -41,6 +42,14 @@ export class UserEntity {
     nullable: true,
   })
   refreshToken: string | null;
+
+  /** Microsoft Entra object id (`oid` claim). Null for users without a linked Entra identity. */
+  @Column({ name: 'entra_oid', type: 'uuid', nullable: true })
+  entraOid: string | null;
+
+  /** Microsoft Entra tenant id (`tid` claim). Paired with `entraOid`; never matched by email. */
+  @Column({ name: 'entra_tid', type: 'uuid', nullable: true })
+  entraTid: string | null;
 
   @CreateDateColumn({
     name: 'created_at',

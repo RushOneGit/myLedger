@@ -9,4 +9,5 @@ export abstract class UserAbstractRepository {
   abstract findOneByIdWithRefreshToken(id: string): Promise<UserEntity | null>;
   abstract create(data: Pick<UserEntity, 'email' | 'passwordHash'>): Promise<UserEntity>;
   abstract updateRefreshToken(id: string, refreshToken: string): Promise<void>;
+  abstract findByEntraIdentity(oid: string, tid: string): Promise<UserEntity | null>;
 }

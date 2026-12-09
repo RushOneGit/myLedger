@@ -43,4 +43,8 @@ export class TypeOrmUserRepository extends UserAbstractRepository {
   async updateRefreshToken(id: string, refreshToken: string): Promise<void> {
     await this.userRepository.update(id, { refreshToken });
   }
+
+  async findByEntraIdentity(oid: string, tid: string): Promise<UserEntity | null> {
+    return this.userRepository.findOneBy({ entraOid: oid, entraTid: tid });
+  }
 }

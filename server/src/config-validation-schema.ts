@@ -19,4 +19,6 @@ export const configValidationSchema = JOI.object({
   AUTH_SECRET: JOI.string().required(),
   AUTH_REFRESH_SECRET: JOI.string().required(),
   MCP_PORT: JOI.number().port(),
+  ENTRA_TENANT_ID: JOI.string().guid().required(),
+  ENTRA_CLIENT_ID: JOI.string().guid().required(),
 });
