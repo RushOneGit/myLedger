@@ -4,18 +4,18 @@ import { configValidationSchema } from './config-validation-schema';
 
 import { HealthModule } from './modules/health/health.module';
 import { DatabaseModule } from './modules/database/database.module';
-import { UserModule } from './modules/user/user.module';
+import { UserHttpModule } from './modules/user/user-http.module';
 import { RedisModule } from './common/redis/redis.module';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { CatchEverythingFilter } from './common/filters/catch-everything.filter';
 import { CustomLoggerModule } from './common/logger/custom-logger.module';
-import { AccountModule } from './modules/account/account.module';
+import { AccountHttpModule } from './modules/account/account-http.module';
 import { CategoryModule } from './modules/category/category.module';
-import { TransactionModule } from './modules/transaction/transaction.module';
+import { TransactionHttpModule } from './modules/transaction/transaction-http.module';
 import { CurrencyModule } from './modules/currency/currency.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
-import { PersonalAccessTokenModule } from './modules/personal-access-token/personal-access-token.module';
+import { PersonalAccessTokenHttpModule } from './modules/personal-access-token/personal-access-token-http.module';
 
 @Module({
   imports: [
@@ -35,14 +35,15 @@ import { PersonalAccessTokenModule } from './modules/personal-access-token/perso
     AuthModule,
     DatabaseModule,
     HealthModule,
-    UserModule,
+    // *HttpModule = controllers + their domain module; MCP apps import only the domain modules
+    UserHttpModule,
     RedisModule,
     CustomLoggerModule,
-    AccountModule,
+    AccountHttpModule,
     CategoryModule,
-    TransactionModule,
+    TransactionHttpModule,
     CurrencyModule,
-    PersonalAccessTokenModule,
+    PersonalAccessTokenHttpModule,
   ],
   providers: [
     {

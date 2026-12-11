@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { TransactionEntity } from './transaction.entity';
-import { TransactionController } from './transaction.controller';
 import { TransactionService } from './transaction.service';
 import { AccountModule } from '../account/account.module';
 import { CategoryModule } from '../category/category.module';
@@ -18,7 +17,6 @@ import { UnitOfWorkAbstractRepository } from '../../shared/unit-of-work/unit-of-
     CategoryModule,
     CurrencyModule,
   ],
-  controllers: [TransactionController],
   providers: [
     TransactionService,
     { provide: TransactionAbstractRepository, useClass: TypeOrmTransactionAbstractRepository },
