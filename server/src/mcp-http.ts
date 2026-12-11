@@ -13,6 +13,8 @@ async function bootstrap() {
 
   app.useLogger(app.get(McpLoggerService));
 
+  app.enableCors({ exposedHeaders: ['WWW-Authenticate'] });
+
   await app.listen(port ?? 3001);
 }
 

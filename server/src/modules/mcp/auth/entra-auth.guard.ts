@@ -10,10 +10,11 @@ import {
   verifyBearerToken,
 } from '@modelcontextprotocol/server';
 import type { Request, Response } from 'express';
+import { LEDGER_READ_SCOPE } from './scopes';
+import { ProtectedResourceService } from './protected-resource.service';
 
 /** Express request after this guard: `auth` is what toNodeHandler forwards as authInfo. */
 export type McpHttpRequest = Request & { auth?: AuthInfo };
-export const LEDGER_READ_SCOPE = 'ledger.read';
 
 @Injectable()
 export class EntraAuthGuard implements CanActivate {
@@ -22,6 +23,7 @@ export class EntraAuthGuard implements CanActivate {
   constructor(
     config: ConfigService,
     private readonly userService: UserService,
+    private readonly protectedResource: ProtectedResourceService,
   ) {
     this.verifier = new EntraTokenVerifier(
       config.getOrThrow<string>('ENTRA_TENANT_ID'),
@@ -38,6 +40,7 @@ export class EntraAuthGuard implements CanActivate {
       const authInfo = await verifyBearerToken(req.headers.authorization, {
         verifier: this.verifier,
         requiredScopes: [LEDGER_READ_SCOPE],
+        resourceMetadataUrl: this.protectedResource.metadataUrl,
       });
 
       const { oid, tid } = authInfo.extra as { oid: string; tid: string };
@@ -52,7 +55,10 @@ export class EntraAuthGuard implements CanActivate {
       return true;
     } catch (err) {
       // SDK builds the right 401/403 + WWW-Authenticate; translate it into Nest
-      const challenge = bearerAuthChallengeResponse(err);
+      const challenge = bearerAuthChallengeResponse(err, {
+        requiredScopes: [LEDGER_READ_SCOPE],
+        resourceMetadataUrl: this.protectedResource.metadataUrl,
+      });
       const wwwAuthenticate = challenge.headers.get('www-authenticate');
       if (wwwAuthenticate) res.setHeader('WWW-Authenticate', wwwAuthenticate);
 

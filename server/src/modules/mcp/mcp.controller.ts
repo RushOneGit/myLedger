@@ -18,7 +18,7 @@ export class McpController {
       if (typeof userId !== 'string') throw new Error('MCP request without an authenticated user');
       return userId;
     });
-    const handler = createMcpHandler(factory);
+    const handler = createMcpHandler(factory, { legacy: 'stateless' });
     this.nodeHandler = toNodeHandler(handler);
   }
 

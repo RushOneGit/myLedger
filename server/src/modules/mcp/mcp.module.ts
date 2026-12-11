@@ -13,6 +13,8 @@ import { PersonalAccessTokenModule } from '../personal-access-token/personal-acc
 import { McpLoggerService } from './mcp-logger.service';
 import path from 'node:path';
 import { McpController } from './mcp.controller';
+import { ProtectedResourceController } from './auth/protected-resource.controller';
+import { ProtectedResourceService } from './auth/protected-resource.service';
 
 @Module({
   imports: [
@@ -30,8 +32,8 @@ import { McpController } from './mcp.controller';
     CurrencyModule,
     PersonalAccessTokenModule,
   ],
-  controllers: [McpController],
-  providers: [McpLoggerService],
+  controllers: [McpController, ProtectedResourceController],
+  providers: [McpLoggerService, ProtectedResourceService],
   exports: [McpLoggerService],
 })
 export class McpModule {}

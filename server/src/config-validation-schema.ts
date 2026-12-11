@@ -21,4 +21,7 @@ export const configValidationSchema = JOI.object({
   MCP_PORT: JOI.number().port(),
   ENTRA_TENANT_ID: JOI.string().guid().required(),
   ENTRA_CLIENT_ID: JOI.string().guid().required(),
+  MCP_RESOURCE_URL: JOI.string()
+    .uri({ scheme: ['http', 'https'] })
+    .required(),
 });

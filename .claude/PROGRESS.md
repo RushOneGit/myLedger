@@ -101,11 +101,11 @@ Depends on: Block 1 seed script with fake demo data.
 - [+-] Tool names, descriptions and schemas are written as API design: the model reads them to decide what to call
 - [+-] Register with Claude Code (`claude mcp add`), ask about the seed data; inspect traffic with the MCP Inspector
 - [-] Tests: tools against a real DB (Testcontainers) through an in-memory MCP client; user A's PAT never sees user B's data; a bare date is rejected; archived account excluded
-- [ ] stdio entrypoint on SDK v2's `serveStdio(() => createMCPServer(...))`, so it can serve spec 2026-07-28 (`server.connect(new StdioServerTransport())` serves 2025-era clients only)
+- [x] stdio entrypoint on SDK v2's `serveStdio(() => createMCPServer(...))`, so it can serve spec 2026-07-28 (`server.connect(new StdioServerTransport())` serves 2025-era clients only)
 
 ### Phase B — remote, Streamable HTTP + Microsoft Entra ID as the authorization server
 
-- [ ] Streamable HTTP endpoint (`/mcp`) in the `mcp-http` entrypoint with SDK v2 `createMcpHandler(factory)`. The handler is web-standard (`Request → Response`); mount it in NestJS (Express) with `toNodeHandler(handler)` from `@modelcontextprotocol/node`, or use the `@modelcontextprotocol/express` adapter. The factory (`createMCPServer`) builds a fresh `McpServer` per request from `ctx.authInfo`
+- [x] Streamable HTTP endpoint (`/mcp`) in the `mcp-http` entrypoint with SDK v2 `createMcpHandler(factory)`. The handler is web-standard (`Request → Response`); mount it in NestJS (Express) with `toNodeHandler(handler)` from `@modelcontextprotocol/node`, or use the `@modelcontextprotocol/express` adapter. The factory (`createMCPServer`) builds a fresh `McpServer` per request from `ctx.authInfo`
   - The handler **never** reads `Authorization` itself: my code (a Nest guard) validates the Entra token, maps it to a user and passes `authInfo` in the per-request options; the factory reads it from `ctx.authInfo`
   - Not this: `server.connect(new StdioServerTransport())` inside a controller (stdio transport in an HTTP process), or one shared `McpServer` for all requests
   - Why: stateless by default in SDK v2; read-only, single-round-trip tools need no state between requests; scales across replicas (k3s) without sticky routing or a shared store
@@ -115,11 +115,11 @@ Depends on: Block 1 seed script with fake demo data.
 - [ ] Entra ID setup (single tenant, mine): one app registration for the MCP server (the API/resource): Application ID URI `api://<client-id>`, exposed scope `ledger.read`, manifest `requestedAccessTokenVersion: 2` (v2 tokens: `iss = https://login.microsoftonline.com/<tenant-id>/v2.0`, `aud = <client-id>`). A second app registration (public client, PKCE, redirect `http://localhost:<port>/callback`) for Claude Code. IDs in env, validated by `ConfigModule`; no client secret on the server
   - Why two apps: Entra has **no dynamic client registration** (RFC 7591), so the MCP client must be pre-registered and given its client ID (check the current `claude mcp add` flags for a pre-registered OAuth client)
   - Entra v2 ignores the RFC 8707 `resource` parameter; the audience comes from the scope (`api://<client-id>/ledger.read`). Check that Claude Code asks for that scope (`scopes_supported` in the protected resource metadata)
-- [ ] MCP server as a resource server: protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource` with `authorization_servers: ["https://login.microsoftonline.com/<tenant-id>/v2.0"]` and `scopes_supported`; `401` with `WWW-Authenticate: Bearer resource_metadata="..."` pointing to it. Entra publishes OIDC discovery (`/.well-known/openid-configuration`), not RFC 8414 metadata: check the client handles that
-- [ ] Token validation in my code (e.g. `jose` + `createRemoteJWKSet` on Entra's JWKS URL, keys cached): signature, `exp`/`nbf`, `iss` (my tenant only), **`aud`** (this MCP server only, no token passthrough), `scp` contains `ledger.read`; wrong `aud`, `iss` or scope → 401 / 403 `insufficient_scope`
+- [x] MCP server as a resource server: protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource` with `authorization_servers: ["https://login.microsoftonline.com/<tenant-id>/v2.0"]` and `scopes_supported`; `401` with `WWW-Authenticate: Bearer resource_metadata="..."` pointing to it. Entra publishes OIDC discovery (`/.well-known/openid-configuration`), not RFC 8414 metadata: check the client handles that
+- [x] Token validation in my code (e.g. `jose` + `createRemoteJWKSet` on Entra's JWKS URL, keys cached): signature, `exp`/`nbf`, `iss` (my tenant only), **`aud`** (this MCP server only, no token passthrough), `scp` contains `ledger.read`; wrong `aud`, `iss` or scope → 401 / 403 `insufficient_scope`
 - [ ] Token → local user: look up by Entra `oid` (+ `tid`), never by `email` / `preferred_username` (they can change). The link is created by a CLI command (no public registration); unknown `oid` → 401
-- [ ] Scopes: only `ledger.read`; write scopes do not exist yet
-- [ ] I store no remote tokens (Entra issues and refreshes them); the bearer token and the `Authorization` header are never logged
+- [x] Scopes: only `ledger.read`; write scopes do not exist yet
+- [ ] I store no remote tokens (Entra issues and refresfhes them); the bearer token and the `Authorization` header are never logged
 - [ ] Origin header check on the HTTP endpoint (DNS rebinding); bind to localhost in dev
 - [ ] Test locally through a tunnel (public HTTPS URL to my machine) with Claude Code as the client
 - [ ] Tests (no live Entra: sign test JWTs with a local key pair and point the validator at a local JWKS): valid token → tool call works; wrong audience → 401; wrong issuer/tenant → 401; expired → 401; missing `ledger.read` → 403; unknown `oid` → 401; foreign user's data still not visible. One manual end-to-end run with real Entra and Claude Code
